@@ -1,0 +1,4 @@
+interface:
+  display_name: "Organize Titles | 整理会话标题"
+  short_description: "Preview and organize Codex sidebar titles, or configure InkTitle strategies"
+  default_prompt: "Use $organize-titles to preview new titles for the last 5 threads in this project without applying changes."

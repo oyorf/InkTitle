@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{
+      "hooks": [{
+        "type": "command",
+        "command": "/usr/bin/python3 -I \"${PLUGIN_ROOT}/titles.py\" hook",
+        "commandWindows": "python -I -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" hook",
+        "timeout": 5,
+        "statusMessage": "InkTitle: checking thread"
+      }]
+    }],
+    "Stop": [{
+      "hooks": [{
+        "type": "command",
+        "command": "/usr/bin/python3 -I \"${PLUGIN_ROOT}/titles.py\" stop",
+        "commandWindows": "python -I -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" stop",
+        "timeout": 20,
+        "async": false,
+        "statusMessage": "InkTitle: updating title"
+      }]
+    }]
+  }
+}

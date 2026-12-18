@@ -1,0 +1,42 @@
+{
+  "enabled": true,
+  "ui_lang": "auto",
+  "title_lang": "auto",
+  "strategy": "scope",
+  "custom_strategy": null,
+  "template": "{scope}｜{topic}",
+  "max_length": 36,
+  "update_mode": "topic",
+  "model": "auto",
+  "effort": "low",
+  "statuses": [
+    {"label": "讨论中", "en": "Discussing", "enabled": true},
+    {"label": "进行中", "en": "WIP", "enabled": true},
+    {"label": "待确认", "en": "Review", "enabled": true},
+    {"label": "待验证", "en": "Verify", "enabled": true},
+    {"label": "已完成", "en": "Done", "enabled": true},
+    {"label": "受阻", "en": "Blocked", "enabled": true}
+  ],
+  "types": [
+    {"label": "功能", "en": "Feat", "enabled": true},
+    {"label": "修Bug", "en": "Fix", "enabled": true},
+    {"label": "重构", "en": "Refactor", "enabled": true},
+    {"label": "调研", "en": "Spike", "enabled": true},
+    {"label": "文档", "en": "Docs", "enabled": true}
+  ],
+  "content_icons": [
+    {"label": "内容创作", "en": "Writing", "icon": "✍️", "enabled": true},
+    {"label": "视频制作", "en": "Video", "icon": "🎬", "enabled": true},
+    {"label": "视觉设计", "en": "Design", "icon": "🎨", "enabled": true},
+    {"label": "调研", "en": "Research", "icon": "🔍", "enabled": true},
+    {"label": "开发", "en": "Development", "icon": "💻", "enabled": true},
+    {"label": "修Bug", "en": "Fix", "icon": "🐛", "enabled": true},
+    {"label": "文档", "en": "Docs", "icon": "📄", "enabled": true},
+    {"label": "数据分析", "en": "Analysis", "icon": "📊", "enabled": true}
+  ],
+  "marker_mode": "off",
+  "project_icons": {},
+  "projects": {},
+  "replace_projects": true,
+  "style": ""
+}

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InkTitle</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>
+      <button id="brand" aria-label="返回策略页" title="InkTitle"></button>
+      <span class="brand-name"><span id="brandText">InkTitle</span><span id="brandVersion"></span></span>
+    </h1>
+    <div class="hdr-right">
+      <button id="langToggle" class="mini-pill" type="button" aria-label="Switch UI Language">EN</button>
+      <button id="reload" class="icon" aria-label="刷新插件状态" title="刷新插件状态">
+        <svg viewBox="0 0 24 24"><path d="M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5"/></svg>
+      </button>
+      <button id="hookState" type="button" aria-expanded="false" aria-controls="help" hidden>
+        <span id="trust"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <label id="master" for="enabled">
+        <span id="masterLabel" data-i18n="generalSec.enabled">自动命名</span>
+        <span id="masterShort" data-i18n="generalSec.autoShort">自动</span>
+        <input type="checkbox" role="switch" id="enabled" aria-label="全局自动命名" disabled>
+      </label>
+    </div>
+  </div>
+  <div class="wrap hdr-secondary">
+    <span id="saved" role="status" aria-live="polite"></span>
+    <button type="button" id="showLocked" aria-haspopup="dialog" aria-controls="lockedView" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
+      <span data-i18n="organizeSec.lockAction"></span>
+    </button>
+  </div>
+  <div class="wrap" id="help" hidden>
+    <span id="hookHelp"></span>
+    <button id="recheck" class="link-btn" type="button" data-i18n="recheck"></button>
+  </div>
+  <p class="wrap error" id="masterError" role="alert" hidden></p>
+  <div id="saveError" class="wrap" hidden>
+    <span class="error" id="saveReason" role="alert"></span>
+    <button class="mini-btn" type="button" id="retrySave" data-i18n="footer.retry"></button>
+    <button class="link-btn" type="button" id="readLatest" data-i18n="footer.latest"></button>
+  </div>
+  <div class="wrap" id="message" role="status" aria-live="polite"></div>
+</header>
+<main class="wrap">
+  <nav aria-label="InkTitle" role="tablist">
+    <button id="tab-strategy" role="tab" aria-selected="true" aria-controls="strategy" data-page="strategy">
+      <svg viewBox="0 0 24 24"><path d="M4 6h7v5H4zM13 6h7v5h-7zM4 13h7v5H4zM13 13h7v5h-7z"/></svg><span data-i18n="tabs.strategy">策略</span></button>
+    <button id="tab-general" role="tab" aria-selected="false" aria-controls="general" tabindex="-1" data-page="general">
+      <svg viewBox="0 0 24 24"><path d="M3 7h8m6 0h4M3 17h4m6 0h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg><span data-i18n="tabs.general">通用</span></button>
+    <button id="tab-projects" role="tab" aria-selected="false" aria-controls="projects" tabindex="-1" data-page="projects">
+      <svg viewBox="0 0 24 24"><path d="M3 3h9l9 9-9 9-9-9zM8 8h.2"/></svg><span data-i18n="tabs.projects">标识</span></button>
+    <button id="tab-organize" role="tab" aria-selected="false" aria-controls="organize" tabindex="-1" data-page="organize">
+      <svg viewBox="0 0 24 24"><path d="M4 7h12M4 12h16M4 17h9M17 15l2 2 3-4"/></svg><span data-i18n="tabs.organize">整理</span></button>
+  </nav>
+  <div id="scroll">
+    <section id="strategy" role="tabpanel" aria-labelledby="tab-strategy">
+      <div class="box">
+        <div class="row">
+          <label id="strategyLabel" data-i18n="strategySec.pickTitle">命名策略</label>
+          <div id="strategyGrid" class="strategy-grid" role="group" aria-labelledby="strategyLabel">
+            <div id="presetGrid"></div>
+            <div id="customRow" hidden>
+              <button type="button" class="custom-strategy" data-strategy="custom" aria-pressed="false">
+                <strong data-i18n="strategySec.customCardName"></strong><code id="customFormat"></code>
+              </button>
+              <button type="button" id="editStrategy" class="icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l5 5M4 20l4-1L21 6l-3-3L5 16z"/></svg>
+              </button>
+              <button type="button" id="deleteStrategy" class="icon"></button>
+            </div>
+            <div id="deletePrompt" hidden>
+              <span id="deleteQuestion"></span>
+              <button type="button" id="keepStrategy" class="mini-btn" data-i18n="strategySec.keep"></button>
+              <button type="button" id="confirmDeleteStrategy" class="mini-btn" data-i18n="strategySec.remove"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="preview" id="preview">
+        <div class="caption">
+          <button type="button" id="togglePreview" aria-expanded="false" aria-controls="sidebarList">
+            <span id="previewType">标题预览</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <span class="cap-right">
+            <button id="previewLangBtn" class="mini-pill" type="button">中</button>
+            <span id="length"></span>
+          </span>
+        </div>
+        <div id="sidebarList" class="sidebar-list" aria-live="polite"></div>
+      </div>
+      <div class="box">
+        <div class="row">
+          <div class="line">
+            <label data-i18n="strategySec.builderTitle">格式积木</label>
+            <button id="toggleCustom" class="mini-btn" type="button" data-i18n="strategySec.customToggle">自定义模板</button>
+          </div>
+          <div id="slotToggles" class="slot-chips"></div>
+          <div id="blockOrder" class="block-order"></div>
+          <div class="sep-row" id="sepRow">
+            <span class="sep-lbl" data-i18n="strategySec.sepLabel">分隔符</span>
+            <div id="sepChoices" class="sep-pills"></div>
+          </div>
+          <div id="custom" class="custom-wrap" hidden>
+            <input id="template" maxlength="200" spellcheck="false" aria-describedby="formatHelp">
+            <div id="insertChips" class="insert-chips"></div>
+            <small id="formatHelp" data-i18n="strategySec.formatHelp">必须保留 {topic}；可选 {icon} {scope} {type} {status} {branch} {date}。</small>
+          </div>
+        </div>
+        <div id="vocabBox" hidden>
+          <details id="statusVocabWrap" name="vocab" hidden>
+            <summary><span id="statusEditLabel"></span></summary>
+            <div id="statusRows" class="vocab-list"></div>
+            <button id="addStatus" class="link-btn" type="button" data-i18n="strategySec.vocabAdd"></button>
+          </details>
+          <details id="typeVocabWrap" name="vocab" hidden>
+            <summary><span id="typeEditLabel"></span></summary>
+            <div id="typeRows" class="vocab-list"></div>
+            <button id="addType" class="link-btn" type="button" data-i18n="strategySec.vocabAdd"></button>
+          </details>
+        </div>
+      </div>
+      <div class="box">
+        <fieldset class="row" id="title_lang">
+          <legend data-i18n="strategySec.langTitle">标题语言</legend>
+          <div class="choices cols3">
+            <label><input type="radio" name="title_lang" value="auto" checked><span data-i18n="strategySec.langAuto">跟随对话</span></label>
+            <label><input type="radio" name="title_lang" value="zh"><span data-i18n="strategySec.langZh">中文</span></label>
+            <label><input type="radio" name="title_lang" value="en"><span data-i18n="strategySec.langEn">English</span></label>
+          </div>
+        </fieldset>
+        <div class="row">
+          <div class="line">
+            <label for="max_length" data-i18n="strategySec.maxLen">长度上限</label>
+            <div class="slider"><input type="range" min="8" max="100" id="max_length"><output for="max_length" id="maxOut"></output></div>
+          </div>
+        </div>
+      </div>
+      <div class="box">
+        <div class="row">
+          <label for="style" data-i18n="strategySec.styleTitle">命名规则与补充要求</label>
+          <div class="guardrail-note" data-i18n="strategySec.guardrails">已内置防烂标题底线：始终跟进最新主线、拒绝「处理问题」等虚词、无实证不写已完成。</div>
+          <small class="sub-lbl" data-i18n="strategySec.styleLabel">补充要求（可选）</small>
+          <textarea id="style" rows="3" maxlength="2000"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <section id="general" role="tabpanel" aria-labelledby="tab-general" hidden>
+      <div class="box">
+        <div class="row">
+          <div class="line"><label for="model" data-i18n="generalSec.model">生成模型</label><select id="model"></select></div>
+        </div>
+        <div class="row" id="effortRow" hidden>
+          <div class="line"><label for="effort" data-i18n="generalSec.effort">推理强度</label><select id="effort"></select></div>
+        </div>
+        <div class="row" id="tryline" hidden>
+          <label for="sampleInput" data-i18n="generalSec.sampleLabel">示例任务</label>
+          <textarea id="sampleInput" rows="2" maxlength="160"></textarea>
+          <div class="sample-actions">
+            <button id="sample" class="primary-btn" type="button" data-i18n="generalSec.sampleBtn">试生成标题</button>
+          </div>
+          <div id="sampleBanner" role="status" aria-live="polite" hidden>
+            <span id="sampleBadge"></span>
+            <strong id="sampleResult"></strong>
+          </div>
+        </div>
+      </div>
+      <div class="box">
+        <div class="row line">
+          <label for="update_mode" data-i18n="generalSec.updateMode">更新时机</label>
+          <select id="update_mode">
+            <option value="first" data-i18n="generalSec.modeFirst">仅首次</option>
+            <option value="topic" data-i18n="generalSec.modeTopic">主题变化</option>
+            <option value="progress" data-i18n="generalSec.modeProgress">主题或进度</option>
+          </select>
+        </div>
+      </div>
+      <div class="box">
+        <div class="row">
+          <div class="line transfer-line">
+            <label data-i18n="generalSec.transferTitle">导入 / 导出配置</label>
+            <div class="btn-pair">
+              <button id="exportBtn" class="mini-btn" type="button" data-i18n="generalSec.exportBtn">导出 JSON</button>
+              <button id="importBtn" class="mini-btn" type="button" data-i18n="generalSec.importBtn">导入 JSON</button>
+            </div>
+          </div>
+          <div id="transferArea" class="transfer-area" hidden>
+            <small class="no-top" data-i18n="marks.privacy"></small>
+            <textarea id="transferJson" rows="4" spellcheck="false"></textarea>
+            <div class="btn-pair right">
+              <button id="closeTransferBtn" class="mini-btn" type="button" data-i18n="generalSec.importCancel">收起</button>
+              <button id="applyImportBtn" class="mini-btn primary" type="button" data-i18n="generalSec.importApply">导入并应用</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="link-btn" id="reset" data-i18n="footer.reset">恢复默认</button>
+    </section>
+
+    <section id="projects" role="tabpanel" aria-labelledby="tab-projects" hidden>
+      <div id="markHome" class="mark-view">
+        <details id="markerGuide" class="box" open>
+          <summary><strong data-i18n="marks.guide"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <p data-i18n="marks.impact"></p>
+          <small data-i18n="marks.comparison"></small>
+          <div class="guide-pair">
+            <figure>
+              <figcaption><b data-i18n="marks.recentView"></b><span data-i18n="marks.use"></span></figcaption>
+              <div class="guide-shot">
+                <img lang="zh" src="guide/zh-recent.png" alt="商城和博客都有「修复登录」，标题中的简称能区分两条会话。">
+                <img lang="en" src="guide/en-recent.png" alt="Shop and Blog both have a Fix login chat. The names tell them apart.">
+              </div>
+              <p data-i18n="marks.recentWhy"></p>
+            </figure>
+            <figure>
+              <figcaption><b data-i18n="marks.groupedView"></b><span data-i18n="marks.hide"></span></figcaption>
+              <div class="guide-shot">
+                <img lang="zh" src="guide/zh-grouped.png" alt="商城分组下的「修复登录」和「优化搜索」都重复了商城。">
+                <img lang="en" src="guide/en-grouped.png" alt="In the Shop group, Fix login and Tune search both repeat Shop.">
+              </div>
+              <p data-i18n="marks.groupedWhy"></p>
+            </figure>
+          </div>
+        </details>
+        <div class="box">
+          <fieldset class="row">
+            <legend data-i18n="marks.title">项目标识</legend>
+            <div class="choices mark-modes">
+              <label><input type="radio" name="marker_mode" value="off" checked><span data-i18n="marks.off"></span></label>
+              <label><input type="radio" name="marker_mode" value="name"><span data-i18n="marks.name"></span></label>
+            </div>
+            <small id="modeHelp" data-i18n="marks.demo" hidden></small>
+            <div class="mark-example">
+              <div class="line"><span data-i18n="marks.example"></span><button id="moreMarks" type="button" aria-expanded="false" class="link-btn"></button></div>
+              <div id="markPreview" aria-live="polite"></div>
+            </div>
+            <small id="legacyHint" data-i18n="marks.slot" hidden></small>
+          </fieldset>
+        </div>
+        <div class="box">
+          <div class="line mark-head"><strong id="markCount"></strong><button id="add" class="mini-btn primary" data-i18n="marks.add"></button></div>
+          <div id="aliases"></div>
+        </div>
+        <small class="explain" data-i18n="marks.match"></small>
+      </div>
+      <div id="markChoose" class="mark-view" hidden>
+        <div class="line"><button id="chooseBack" class="link-btn" data-i18n="marks.back"></button><strong data-i18n="marks.choose"></strong></div>
+        <div class="box">
+          <div class="row">
+            <button id="pickFolder" class="folder-btn">
+              <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18"/></svg>
+              <span data-i18n="marks.local"></span>
+            </button>
+            <details id="manual"><summary data-i18n="marks.paste"></summary>
+              <div class="line"><input id="manualPath" spellcheck="false"><button id="usePath" data-i18n="marks.next"></button></div>
+            </details>
+            <small id="folderError" role="alert" class="error" hidden></small>
+          </div>
+          <div class="row">
+            <div class="line"><strong data-i18n="marks.recent"></strong><button class="mini-btn" id="scanProjects"></button></div>
+            <small data-i18n="marks.source"></small>
+            <div id="recentList" hidden>
+              <input id="findFolder" spellcheck="false">
+              <div id="scannedProjects"></div>
+              <button id="moreFolders" class="link-btn" data-i18n="marks.more"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="markEdit" class="mark-view" hidden>
+        <div class="line"><button class="link-btn" id="editBack" data-i18n="marks.back"></button><strong id="editTitle"></strong></div>
+        <div class="box">
+          <div class="row">
+            <div class="line"><strong id="markFolder"></strong><button id="changeFolder" class="mini-btn" data-i18n="marks.replace"></button></div>
+            <small id="markPath"></small>
+          </div>
+          <div class="row">
+            <label for="markName" data-i18n="marks.short"></label>
+            <input id="markName" autocomplete="off" spellcheck="false">
+            <small class="error" id="markError" role="alert" hidden></small>
+          </div>
+          <div class="row">
+            <small class="no-top" id="editCaption"></small>
+            <div id="editPreview" class="mark-example" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="line">
+          <button type="button" id="removeMark" class="link-btn" data-i18n="marks.remove"></button>
+          <button type="button" class="primary-btn" id="confirmMark" data-i18n="marks.confirm"></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="organize" role="tabpanel" aria-labelledby="tab-organize" hidden>
+      <div id="orgSource" class="box">
+        <div class="row">
+          <div class="line">
+            <label for="orgCwd" data-i18n="organizeSec.folderLabel"></label>
+            <button type="button" id="orgRefresh" class="link-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5"/></svg>
+              <span data-i18n="organizeSec.refresh"></span>
+            </button>
+          </div>
+          <div class="org-toolbar">
+            <select id="orgCwd"></select>
+            <select id="orgLimit"></select>
+          </div>
+          <small id="orgHint"></small>
+        </div>
+      </div>
+      <div id="orgReview" hidden>
+        <strong data-i18n="organizeSec.review"></strong>
+        <small data-i18n="organizeSec.reviewHint"></small>
+      </div>
+      <div id="orgNotice" role="status" hidden></div>
+      <div id="orgResults" class="box" hidden>
+        <div class="line org-summary">
+          <label class="chk-inline"><input type="checkbox" id="orgSelectAll"><span data-i18n="organizeSec.selectAll"></span></label>
+          <label class="chk-inline" id="orgCompare" hidden><input type="checkbox" id="orgShowOriginal"><span data-i18n="organizeSec.compare"></span></label>
+          <span id="orgCount" aria-live="polite"></span>
+        </div>
+        <div id="orgList"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<dialog id="lockedView" aria-labelledby="lockedTitle" aria-describedby="lockedHelp">
+  <div class="line">
+    <strong id="lockedTitle"></strong>
+    <button type="button" class="link-btn" id="lockedRefresh" data-i18n="organizeSec.refresh"></button>
+    <button type="button" class="icon" id="lockedBack" autofocus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+  </div>
+  <small id="lockedHelp"></small>
+  <div id="lockedStatus" role="status"></div>
+  <div id="lockedList"></div>
+</dialog>
+<dialog id="orgProgress" aria-labelledby="orgActivity" aria-describedby="orgWait">
+  <div class="org-spinner" aria-hidden="true"></div>
+  <strong id="orgActivity"></strong>
+  <small id="orgWait"></small>
+  <div id="orgElapsed"></div>
+</dialog>
+<dialog id="confirmSettings" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <strong id="confirmTitle"></strong>
+  <p id="confirmBody"></p>
+  <div class="btn-pair right">
+    <button id="keepSettings" type="button" autofocus data-i18n="strategySec.keep"></button>
+    <button id="acceptSettings" type="button" class="primary-btn"></button>
+  </div>
+</dialog>
+<footer>
+<div class="wrap" id="orgActions" hidden>
+  <div class="org-toolbar" id="orgGenerate">
+    <select id="orgModel"></select>
+    <button id="orgSuggest" class="primary-btn" type="button" disabled></button>
+  </div>
+  <div id="orgConfirm" hidden>
+    <div class="line">
+      <button id="orgBack" type="button" data-i18n="organizeSec.back"></button>
+      <button id="orgApply" class="primary-btn" type="button" disabled></button>
+    </div>
+  </div>
+</div>
+</footer>
+<script src="i18n.js"></script>
+<script src="ink-cat.js"></script>
+<script src="bridge.js"></script>
+<script src="markers.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

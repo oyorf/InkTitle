@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="632" viewBox="0 0 960 316" font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="none" stroke="#292331" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">InkTitle · 让 Codex 会话标题跟着任务变</title>
+  <defs>
+    <pattern id="paper" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r=".83" fill="#7a55c3" stroke="none" opacity=".18"/></pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 5 5 0" stroke-width="1.4"/></pattern>
+    <path id="star" d="M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12Z" fill="#c3a7ff" stroke="#7433dd" stroke-width="2"/>
+  </defs>
+  <rect width="960" height="316" rx="18" fill="#eee9ff" stroke="none"/>
+  <rect width="960" height="316" rx="18" fill="url(#paper)" stroke="none"/>
+  <g transform="translate(66 63)">
+    <rect width="31" height="23" rx="4" fill="#fffefa" stroke-width="2"/>
+    <path d="M7 7L12 11.5L7 16M16 16H23" stroke="#7433dd" stroke-width="2.1"/>
+    <text x="43" y="18" font-size="16" letter-spacing="2.4" font-family="Menlo,Consolas,monospace" font-weight="600" fill="#534968" stroke="none">CODEX PLUGIN</text>
+  </g>
+  <g transform="translate(65 113)"><g fill="#272231" stroke="none" aria-label="InkTitle">
+    <path d="M0 0H16V74H0ZM27 20H42V27C46 21 52 18.6 59 18.6C72 18.6 78 27 78 40V74H62.5V43Q62.5 31.5 53 31.5Q42.5 31.5 42.5 44V74H27Z"/>
+    <path d="M88 0H103.4V40L121.3 20H140L119.8 41.4L141.7 74H123.4L109.1 51.9L103.4 58V74H88Z"/>
+    <g fill="#7433dd">
+      <path d="M137 0H199V14.3H176.3V74H160V14.3H137Z"/>
+      <path d="M204 20H219.5V74H204Z"/>
+      <circle cx="211.75" cy="4" r="8.6"/>
+      <path d="M235 5H250V20H261V32H250V55Q250 62.3 257 62.3H261V74Q257 75 251.8 75Q235 75 235 58V32H226V20H235Z"/>
+      <path d="M269 0H284.5V74H269Z"/>
+      <path fill-rule="evenodd" d="M346 51H307Q308.3 63.7 320.4 63.7Q328 63.7 331.2 58.4H345.3Q341 75.6 320.1 75.6C303 75.6 292 64.3 292 47C292 30.2 303.5 18.5 319.6 18.5C337.5 18.5 347.1 30.7 346 51ZM307.1 41H331Q330.1 30.2 319.5 30.2Q309.4 30.2 307.1 41Z"/>
+    </g>
+  </g></g>
+  <path d="M218 205Q298 191 412 199Q335 199 220 212Z" fill="#b48bff" stroke="none"/>
+  <text x="65" y="253" fill="#292331" font-weight="600" stroke="none" font-size="25">让 Codex 会话标题跟着任务变</text>
+  <use href="#star" x="433" y="87"/>
+  <use href="#star" transform="translate(459 65) scale(.56)"/>
+  <use href="#star" x="493" y="242"/>
+  <g transform="translate(519 83) rotate(-3 180 94)">
+    <rect x="7" y="8" width="358" height="181" rx="14" fill="url(#hatch)" stroke="none"/>
+    <rect width="358" height="181" rx="14" fill="#fffefa"/>
+    <path d="M0 39H358"/>
+    <circle cx="21" cy="20" r="4" fill="#b48bff"/><circle cx="36" cy="20" r="4"/><circle cx="51" cy="20" r="4"/>
+    <g transform="translate(231 -76)"><svg xmlns="http://www.w3.org/2000/svg" x="0" y="0" width="96" height="88" viewBox="4 0 48 44" fill="none" stroke="#141318" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="墨线猫" data-ink-cat="logo" data-coat="light" data-mono="false"><path d="M13 38 C13 24 15 17 17 10 L23 16 C26 15 30 15 33 16 L39 10 C41 17 43 24 43 38" fill="#ffffff"/><g transform="translate(0 0)" data-part="face"><g transform="translate(23 24) scale(1 1)" ><circle cx="0" cy="0" r="1.42" stroke="none" fill="#141318"/></g><g transform="translate(33 24) scale(1 1)" ><circle cx="0" cy="0" r="1.42" stroke="none" fill="#141318"/></g><path d="M26.5 27.5 28 29l1.5-1.5" /></g><circle data-part="bell" cx="28" cy="34.5" r="2.1" stroke="#7c3aed" fill="#f3effe" opacity="1"/><path d="M9 38H47" data-part="ledge"/><path d="M15.5 38C15.5 33.8 21 33.8 21 38" fill="#ffffff"/><path d="M35 38 C35 33.8 35 40.35 35 37.6 a2.75 2.75 0 0 1 5.5 0 C40.5 40.35 40.5 33.8 40.5 38" data-part="paw" fill="#ffffff"/></svg></g>
+    <path d="M26 63h16q3 0 3 3v9q0 3-3 3h-8l-6 4v-4h-2q-3 0-3-3v-9q0-3 3-3Z" stroke="#8d8497" stroke-width="2"/>
+    <text x="54" y="79" fill="#71697b" stroke="none" font-size="23" font-weight="500">登录页｜设计布局</text>
+    <path d="M34 91V122Q34 137 48 137H55M48 130L55 137L48 144" stroke="#7433dd" stroke-width="3.5"/>
+    <rect x="65" y="111" width="272" height="50" rx="9" stroke="none" fill="#ede5ff"/>
+    <text x="78" y="144" font-size="22" font-weight="650" fill="#292331" stroke="none"><tspan fill="#672acb">登录页｜</tspan>修复验证码失效</text>
+    <g transform="translate(291 101) rotate(-42) scale(1.83)" stroke-width="1.5">
+    <path d="M0 0Q7-2 12-7L22-4V4L12 7Q7 2 0 0Z" fill="#fffefa"/>
+    <path d="M0 0H11"/><circle cx="12" r="1.3" fill="#292331"/>
+    <rect x="20" y="-6" width="35" height="12" rx="2" fill="#d2b9ff"/>
+    <path d="M25-3H46" stroke="#fffefa" stroke-width="1.8"/>
+    <path d="M21-6V6M24-6V6M46-6V6"/>
+    <path d="M50-7H69Q75-7 75 0T69 7H50Z" fill="#7c3aed"/>
+    <path d="M54-7V7M69-7V7"/>
+    <path d="M65-7V-9Q65-11 62-11H46L44-9"/>
+  </g>
+    <path d="M291 101Q269 90 246 98T199 98" stroke="#7433dd" stroke-width="3.4"/>
+  </g>
+  <path d="M873 52l4-13m7 19 12-10m-3 20 12-2" stroke="#7433dd" stroke-width="3.3"/>
+</svg>

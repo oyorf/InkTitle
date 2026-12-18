@@ -1,0 +1,247 @@
+"""Exercise an isolated Codex installation and synthetic rollout without model calls."""
+import datetime
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+from uuid import uuid4
+from title_fixture import desktop_pair
+
+repo = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(repo / "plugins/ink-title"))
+
+
+def run(*args, payload=None):
+    raw = subprocess.check_output(args, input=json.dumps(payload), encoding="utf-8", cwd=repo, timeout=30)
+    return json.loads(raw)
+
+
+with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
+    # MCP children may inherit only HOME. Keep both settings paths identical.
+    root = Path(folder).resolve()
+    home = root / ".codex"
+    home.mkdir()
+    tid, turn = str(uuid4()), str(uuid4())
+    os.environ.update(CODEX_HOME=str(home), HOME=str(root), CODEX_THREAD_ID=tid)
+    if sys.platform == "win32":
+        os.environ.update(USERPROFILE=str(root), LOCALAPPDATA=str(root/"AppData/Local"),
+                          APPDATA=str(root/"AppData/Roaming"))
+    import titles as m
+    import panel
+    assert m.HOME == home and m.DATA.parent == home and root in m.DESKTOP_LOGS.parents
+    run(m.runtime.codex(), "plugin", "marketplace", "add", str(repo), "--json")
+    plugin = run(m.runtime.codex(), "plugin", "add", "ink-title@ink-title", "--json")
+    installed = Path(plugin["installedPath"]).resolve()
+    assert home in installed.parents
+
+    with m.Server() as server:
+        hooks = server.call("hooks/list", cwds=[str(repo)])["data"][0]["hooks"]
+        ours = [h for h in hooks if h.get("pluginId") == plugin["pluginId"]]
+        by_event = {h["eventName"]: h for h in ours}
+        assert set(by_event) == {"userPromptSubmit", "stop"}, ours
+        assert by_event["userPromptSubmit"]["trustStatus"] == "untrusted"
+        assert by_event["stop"]["trustStatus"] == "untrusted"
+        assert by_event["stop"]["async"] is False
+        assert by_event["stop"]["timeoutSec"] == 20
+
+        skills = server.call("skills/list", cwds=[str(repo)], forceReload=True)["data"][0]
+        assert any(s["name"].endswith(":organize-titles") and s["enabled"] for s in skills["skills"])
+        assert any(s["name"].endswith(":ink-title-settings") and s["enabled"] for s in skills["skills"])
+
+        status = server.call("mcpServerStatus/list", serverName="ink_title")["data"][0]
+        assert status["pluginId"] == plugin["pluginId"] and not status["toolsError"]
+        assert status["serverCapabilities"]["extensions"] == panel.SETTINGS
+        entry = status["tools"]["open_ink_title_settings"]["_meta"]["ui"]
+        assert entry["resourceUri"] == panel.URI
+
+        target = dict(server="ink_title", threadId=server.call("thread/start", ephemeral=True)["thread"]["id"])
+        page = server.call("mcpServer/resource/read", uri=entry["resourceUri"], **target)["contents"][0]
+        assert page["mimeType"] == panel.MIME and page["text"] == panel.html()
+        for name in ("settings.read", "open_ink_title_settings", "ink_panel_load"):
+            value = server.call("mcpServer/tool/call", tool=name, arguments={}, **target)
+            assert value.get("structuredContent") and not value.get("isError"), name
+        def setting(tool, **args):
+            response = server.call("mcpServer/tool/call", tool=tool, arguments=args, **target)
+            assert not response.get("isError"), response
+            return response["structuredContent"]
+
+        assert setting("settings.read")["layout"][0]["items"] == [{"kind": "property", "property": "enabled"}]
+        # Prove the installed plugin uses this isolated fixture before any writes.
+        m.save(m.CONFIG, dict(model="", effort="", style=tid))
+        loaded = setting("ink_panel_load")
+        assert loaded["revision"] == m.revision() and loaded["platform"] == sys.platform
+        assert not loaded["warning"], loaded["warning"]
+        setting("ink_panel_projects")
+        setting("ink_panel_toggle", enabled=False, revision=m.revision())
+        assert not m.rules()["enabled"]
+        assert not setting("settings.read")["values"]["enabled"]
+        assert run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "stop") == {}
+        setting("settings.update", set={"enabled": True})
+        assert setting("ink_panel_load")["rules"]["enabled"]
+        print("PASS  native settings and panel share the global switch")
+        m.save(m.CONFIG, dict(strategy="custom", template="{scope}｜{topic}｜{branch}", update_mode="first",
+                              model="", effort=""))
+        setting("settings.update", set={"strategy": "图标 + 任务 / Icon + Task", "update_mode": "主题变化 / Topic shift"})
+        stored = setting("ink_panel_load")["rules"]["custom_strategy"]
+        assert stored == dict(template="{scope}｜{topic}｜{branch}", update_mode="first"), stored
+        setting("settings.update", set={"strategy": "自定义 / Custom"})
+        restored = setting("ink_panel_load")["rules"]
+        assert all(restored[k] == v for k, v in stored.items())
+        print("PASS  saved custom strategy survives a native settings round trip")
+        print("PASS  installed InkTitle MCP settings, embedded page, and both hooks via Codex app-server")
+
+    # A full-path marker works on an installed copy without repeating model guesses.
+    m.save(m.CONFIG, {"marker_mode": "both", "projects": {str(repo): "工具"},
+                      "project_icons": {str(repo): "🟦"}, "template": "{topic}"})
+    result = run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "format",
+                 "--cwd", str(repo / "tests"), "--payload", '{"project":"猜测","topic":"验证标识"}')
+    assert result["title"] == "工具｜验证标识", result
+    print("PASS  installed marker matches a nested path and overrides model guesses")
+
+    # Configure project_progress strategy with inline Follow Chat for multi-turn apply verification
+    m.save(m.CONFIG, {
+        "model": "",
+        "effort": "",
+        "strategy": "project_progress",
+        "template": "{project}｜{topic} · {status}",
+        "update_mode": "progress",
+        "projects": {repo.name: "工具"},
+    })
+    if sys.platform == "win32":
+        def native_command(event, action):
+            command = by_event[event]["command"]
+            assert command.startswith(("python -I ", "py -3 -I ")) and command.endswith(" " + action), command
+            assert str(installed / "titles.py").lower() in command.replace("/", chr(92)).lower()
+            return [*command.split(" -I ",1)[0].split(), "-I", "-B", "-X", "utf8", str(installed/"titles.py"), action]
+        command = native_command("userPromptSubmit","hook")
+        stop_cmd = native_command("stop","stop")
+    else:
+        command = shlex.split(by_event["userPromptSubmit"]["command"])
+        stop_cmd = shlex.split(by_event["stop"]["command"])
+        assert command == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "hook"], command
+        assert stop_cmd == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "stop"], stop_cmd
+    print("PASS  Codex discovers both packaged hooks and both skills cleanly")
+
+    event = dict(hook_event_name="UserPromptSubmit", session_id=tid, turn_id=turn, cwd=str(repo))
+
+    def submit():
+        return run(*command, payload=event)
+
+    def prepare(status="进行中"):
+        payload = json.dumps({"project": "工具", "topic": "测试会话标题", "status": status}, ensure_ascii=False)
+        return run(*command[:-1], "apply", event["turn_id"], "--cwd", str(repo), "--payload", payload)
+
+    def simulate_rename(name):
+        assert os.environ["CODEX_HOME"] == str(home) and home in path.parents
+        with m.Server() as server:
+            assert Path(server.thread(tid)["path"]).resolve() == path
+            server.call("thread/name/set", threadId=tid, name=name)
+        with m.Server() as server:
+            assert server.thread(tid)["name"] == name
+
+    assert submit()["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert run(*stop_cmd, payload={**event, "hook_event_name": "Stop"}) == {}
+    now = datetime.datetime.utcnow()
+    stamp = now.isoformat(timespec="milliseconds") + "Z"
+    path = home / "sessions" / now.strftime("%Y/%m/%d") / (
+        now.strftime("rollout-%Y-%m-%dT%H-%M-%S-") + tid + ".jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def record(kind, **data):
+        with path.open("a", encoding="utf-8") as f:
+            print(m.dump(dict(type=kind, payload=data, timestamp=stamp)), file=f)
+
+    record("session_meta", id=tid, timestamp=stamp, cwd=str(repo), originator="Codex Desktop",
+           source="vscode", thread_source="user", cli_version="0.178.0", model_provider="openai")
+    record("event_msg", type="task_started", turn_id=turn, started_at=int(now.replace(tzinfo=datetime.timezone.utc).timestamp()))
+    record("event_msg", type="user_message", message="测试标题", images=[], local_images=[], text_elements=[])
+    simulate_rename("系统标题")
+    desktop_pair(m.DESKTOP_LOGS, tid, list(m.name_events(tid))[-1]["updated_at"])
+    proposal = prepare()
+    assert proposal == {"ready": True, "title": "工具｜测试会话标题 · 进行中"}, proposal
+    with m.Server() as server:
+        assert server.thread(tid)["name"] == proposal["title"]
+    print("PASS  first turn, system title, guarded apply --payload, app-server rename and readback")
+
+    record("event_msg", type="task_complete", turn_id=turn, last_agent_message="ok")
+    event["turn_id"] = str(uuid4())
+    record("event_msg", type="task_started", turn_id=event["turn_id"])
+    assert submit()["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert prepare("已完成")["ready"]
+    with m.Server() as server:
+        assert server.thread(tid)["name"] == "工具｜测试会话标题 · 已完成"
+    print("PASS  second turn updates status and persists")
+
+    record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
+    event["turn_id"] = str(uuid4())
+    record("event_msg", type="task_started", turn_id=event["turn_id"])
+    assert submit()["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    simulate_rename("我手动起的名字")
+    assert not prepare()["ready"] and not submit()
+    print("PASS  manual rename during third turn locks thread")
+    def locked():
+        return panel.invoke("ink_panel_locked", {})["structuredContent"]["threads"]
+
+    row, = locked()
+    assert row["id"] == tid and row["name"] == "我手动起的名字"
+    before = list(m.name_events(tid))
+    panel.invoke("ink_panel_unlock", dict(id=tid, expected=row["name"], revision=row["revision"]))
+    assert not locked() and before == list(m.name_events(tid)) and not submit()
+    with m.Server() as server:
+        assert server.thread(tid)["name"] == row["name"]
+    record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
+    event["turn_id"] = str(uuid4())
+    record("event_msg", type="task_started", turn_id=event["turn_id"])
+    assert submit() and prepare()["ready"]
+    simulate_rename("我手动起的名字")
+    assert locked()[0]["id"] == tid and not submit()
+    print("PASS  unlock preserves the title, next turn resumes naming, another manual edit locks again")
+    locked_id = tid
+
+    # Resumed pre-install threads: one untouched default, one handwritten
+    for edited in (False, True):
+        tid, turn = str(uuid4()), str(uuid4())
+        os.environ["CODEX_THREAD_ID"] = tid
+        path = path.with_name(now.strftime("rollout-%Y-%m-%dT%H-%M-%S-") + tid + ".jsonl")
+        started = int(datetime.datetime.now().timestamp()) - 20
+        record("session_meta", id=tid, timestamp=stamp, cwd=str(repo), originator="Codex Desktop",
+               source="vscode", thread_source="user", cli_version="0.178.0", model_provider="openai")
+        record("event_msg", type="task_started", turn_id=turn, started_at=started)
+        record("event_msg", type="user_message", message="旧会话第一轮", images=[], local_images=[], text_elements=[])
+        simulate_rename("旧系统标题")
+        desktop_pair(m.DESKTOP_LOGS, tid, list(m.name_events(tid))[-1]["updated_at"])
+        record("event_msg", type="task_complete", turn_id=turn, completed_at=int(datetime.datetime.now().timestamp()), last_agent_message="ok")
+        if edited:
+            simulate_rename("手写旧标题")
+        event.update(session_id=tid, turn_id=str(uuid4()))
+        record("event_msg", type="task_started", turn_id=event["turn_id"], started_at=int(datetime.datetime.now().timestamp()))
+        assert not m.state_path(tid).exists()
+        if edited:
+            assert not submit() and not prepare()["ready"]
+            expected = "手写旧标题"
+        else:
+            assert "旧会话首次接管" in submit()["hookSpecificOutput"]["additionalContext"]
+            assert prepare()["ready"]
+            managed_id = tid
+            expected = "工具｜测试会话标题 · 进行中"
+        with m.Server() as server:
+            assert server.thread(tid)["name"] == expected
+    print("PASS  real app-server readback for resumed system title and unchanged handwritten title")
+
+    # Use synthetic threads and verify through a fresh server connection.
+    with m.Server() as server:
+        snapshot = {t["id"]:t for t in m.scan_threads(server, m.rules(), str(repo), 20)}
+        assert snapshot[locked_id]["lockState"] == "locked"
+        assert snapshot[managed_id]["lockState"] == "managed"
+        changes = [dict(id=k, expected=snapshot[k]["name"], revision=snapshot[k]["revision"], title="整理测试")
+                   for k in (locked_id, managed_id)]
+    results = panel.invoke("ink_panel_apply", {"changes":changes})["structuredContent"]["results"]
+    assert not results[0]["ok"] and results[1]["ok"], results
+    with m.Server() as server:
+        assert server.thread(locked_id)["name"] == "我手动起的名字"
+        assert server.thread(managed_id)["name"] == "整理测试"
+        assert server.thread(tid)["name"] == "手写旧标题"
+    print("PASS  batch organizer skips a locked chat and verifies a selected title across app servers")

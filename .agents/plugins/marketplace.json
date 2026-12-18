@@ -1,0 +1,20 @@
+{
+  "name": "ink-title",
+  "interface": {
+    "displayName": "InkTitle"
+  },
+  "plugins": [
+    {
+      "name": "ink-title",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ink-title"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

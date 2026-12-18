@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ink-title",
+  "version": "1.2.6",
+  "description": "Strategy-driven living sidebar titles for Codex threads — always reflects the latest task, bilingual, with batch organizer.",
+  "skills": "./skills/",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json",
+      "interface": {
+        "displayName": "InkTitle",
+        "shortDescription": "Living sidebar titles for Codex threads — strategy-driven & bilingual",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Open InkTitle settings to choose a naming strategy.",
+          "打开 InkTitle 设置，选择命名策略或整理旧标题。"
+        ],
+        "logo": "./assets/icon.svg",
+        "composerIcon": "./assets/composer.svg",
+        "longDescription": "Keep Codex sidebar titles accurate as conversations evolve. Choose from 6 naming strategies, customize format blocks, support Chinese & English, and batch-organize old threads."
+      },
+      "onboardingSkill": "./skills/ink-title-settings/SKILL.md",
+      "requires_local_executor": true
+    }
+  }
+}

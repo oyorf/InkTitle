@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="390" viewBox="0 0 450 195" font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="none" stroke="#292331" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title">
+  <title id="title">InkTitle · 让 Codex 会话标题跟着任务变</title>
+  <defs>
+    <pattern id="paper" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r=".83" fill="#7a55c3" stroke="none" opacity=".18"/></pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 5 5 0" stroke-width="1.4"/></pattern>
+    <path id="star" d="M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12Z" fill="#c3a7ff" stroke="#7433dd" stroke-width="2"/>
+  </defs>
+  <rect width="450" height="195" rx="18" fill="#eee9ff" stroke="none"/>
+  <rect width="450" height="195" rx="18" fill="url(#paper)" stroke="none"/>
+  <g transform="translate(31 43) scale(.74)"><g fill="#272231" stroke="none" aria-label="InkTitle">
+    <path d="M0 0H16V74H0ZM27 20H42V27C46 21 52 18.6 59 18.6C72 18.6 78 27 78 40V74H62.5V43Q62.5 31.5 53 31.5Q42.5 31.5 42.5 44V74H27Z"/>
+    <path d="M88 0H103.4V40L121.3 20H140L119.8 41.4L141.7 74H123.4L109.1 51.9L103.4 58V74H88Z"/>
+    <g fill="#7433dd">
+      <path d="M137 0H199V14.3H176.3V74H160V14.3H137Z"/>
+      <path d="M204 20H219.5V74H204Z"/>
+      <circle cx="211.75" cy="4" r="8.6"/>
+      <path d="M235 5H250V20H261V32H250V55Q250 62.3 257 62.3H261V74Q257 75 251.8 75Q235 75 235 58V32H226V20H235Z"/>
+      <path d="M269 0H284.5V74H269Z"/>
+      <path fill-rule="evenodd" d="M346 51H307Q308.3 63.7 320.4 63.7Q328 63.7 331.2 58.4H345.3Q341 75.6 320.1 75.6C303 75.6 292 64.3 292 47C292 30.2 303.5 18.5 319.6 18.5C337.5 18.5 347.1 30.7 346 51ZM307.1 41H331Q330.1 30.2 319.5 30.2Q309.4 30.2 307.1 41Z"/>
+    </g>
+  </g></g>
+  <g transform="translate(309 23)"><svg xmlns="http://www.w3.org/2000/svg" x="0" y="0" width="96" height="88" viewBox="4 0 48 44" fill="none" stroke="#141318" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="墨线猫" data-ink-cat="logo" data-coat="light" data-mono="false"><path d="M13 38 C13 24 15 17 17 10 L23 16 C26 15 30 15 33 16 L39 10 C41 17 43 24 43 38" fill="#ffffff"/><g transform="translate(0 0)" data-part="face"><g transform="translate(23 24) scale(1 1)" ><circle cx="0" cy="0" r="1.42" stroke="none" fill="#141318"/></g><g transform="translate(33 24) scale(1 1)" ><circle cx="0" cy="0" r="1.42" stroke="none" fill="#141318"/></g><path d="M26.5 27.5 28 29l1.5-1.5" /></g><circle data-part="bell" cx="28" cy="34.5" r="2.1" stroke="#7c3aed" fill="#f3effe" opacity="1"/><path d="M9 38H47" data-part="ledge"/><path d="M15.5 38C15.5 33.8 21 33.8 21 38" fill="#ffffff"/><path d="M35 38 C35 33.8 35 40.35 35 37.6 a2.75 2.75 0 0 1 5.5 0 C40.5 40.35 40.5 33.8 40.5 38" data-part="paw" fill="#ffffff"/></svg></g>
+  <path d="M300 99H320 M394 99H414" stroke="#141318" stroke-width="3.6"/>
+  <use href="#star" x="413" y="47"/>
+  <text x="224" y="155" text-anchor="middle" fill="#292331" stroke="none" font-size="25" font-weight="600">让 Codex 会话标题跟着任务变</text>
+</svg>
