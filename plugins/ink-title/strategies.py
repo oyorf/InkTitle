@@ -4,16 +4,7 @@ import re
 import string
 import unicodedata
 
-SLOTS = ("topic", "scope", "project", "status", "type", "icon", "branch", "date")
-
-DEFAULT_STATUSES = [
-    {"label": "讨论中", "en": "Discussing", "enabled": True},
-    {"label": "进行中", "en": "WIP", "enabled": True},
-    {"label": "待确认", "en": "Review", "enabled": True},
-    {"label": "待验证", "en": "Verify", "enabled": True},
-    {"label": "已完成", "en": "Done", "enabled": True},
-    {"label": "受阻", "en": "Blocked", "enabled": True},
-]
+SLOTS = ("topic", "scope", "project", "type", "icon", "branch", "date")
 
 DEFAULT_TYPES = [
     {"label": "功能", "en": "Feat", "enabled": True},
@@ -50,20 +41,6 @@ STRATEGIES = {
             "name": "Icon + Task",
             "desc": "AI picks an icon for the title",
             "template": "{icon} {topic}",
-        },
-    },
-    "project_progress": {
-        "id": "project_progress",
-        "recommended_update_mode": "progress",
-        "zh": {
-            "name": "任务 + 进度",
-            "desc": "在任务后注明进度。跨项目浏览时可另加标识",
-            "template": "{topic} · {status}",
-        },
-        "en": {
-            "name": "Task + Status",
-            "desc": "Show progress after the task. Add a marker for recent chats.",
-            "template": "{topic} · {status}",
         },
     },
     "type": {
@@ -116,7 +93,6 @@ SAMPLE_THREADS = [
         "scope": {"zh": "登录", "en": "Auth"},
         "project": {"zh": "核心服务", "en": "Core"},
         "topic": {"zh": "Token 刷新死循环排查", "en": "Fix token refresh loop"},
-        "status": {"zh": "进行中", "en": "WIP"},
         "type": {"zh": "修Bug", "en": "Fix"},
         "icon": "🔑",
         "branch": "fix/auth-loop",
@@ -127,7 +103,6 @@ SAMPLE_THREADS = [
         "scope": {"zh": "设置页", "en": "Settings"},
         "project": {"zh": "前端应用", "en": "WebApp"},
         "topic": {"zh": "暗色主题与双栏预览", "en": "Dark mode & dual-pane preview"},
-        "status": {"zh": "待验证", "en": "Verify"},
         "type": {"zh": "功能", "en": "Feat"},
         "icon": "🎨",
         "branch": "feat/dark-ui",
@@ -138,7 +113,6 @@ SAMPLE_THREADS = [
         "scope": {"zh": "钩子", "en": "Hooks"},
         "project": {"zh": "CLI", "en": "CLI"},
         "topic": {"zh": "Stop 钩子触发时机评估", "en": "Evaluate async Stop hook"},
-        "status": {"zh": "讨论中", "en": "Discussing"},
         "type": {"zh": "调研", "en": "Spike"},
         "icon": "🪝",
         "branch": "main",
@@ -149,7 +123,6 @@ SAMPLE_THREADS = [
         "scope": {"zh": "渲染器", "en": "Renderer"},
         "project": {"zh": "核心服务", "en": "Core"},
         "topic": {"zh": "空字段分隔符自动清理", "en": "Clean empty template separators"},
-        "status": {"zh": "已完成", "en": "Done"},
         "type": {"zh": "重构", "en": "Refactor"},
         "icon": "🧹",
         "branch": "refactor/tpl",
@@ -180,7 +153,12 @@ def normalize_template(tpl):
     # A former content icon is now the same field. Leave escaped literals intact.
     if not isinstance(tpl, str):
         raise ValueError("模板必须是文本")
-    return re.sub(r"\{\{|\}\}|\{content_icon\}", lambda m: "{icon}" if m[0] == "{content_icon}" else m[0], tpl)
+    def replace(match):
+        return {"{content_icon}": "{icon}", "{status}": "\x00"}.get(match[0], match[0])
+    if "\x00" in tpl:
+        raise ValueError("模板包含无效字符")
+    text = re.sub(r"\{\{|\}\}|\{content_icon\}|\{status\}", replace, tpl)
+    return collapse_empty_slots(text) if "\x00" in text else text
 
 
 def template_fields(tpl):
@@ -352,14 +330,7 @@ def render(r, fields, *, strict_length=True):
     used = template_fields(template)
     topic = clean(title_text(fields.get("topic", "")))
     lang = detect_lang(r, topic)
-    enabled_statuses = [i for i in r["statuses"] if i.get("enabled", True)]
     enabled_types = [i for i in r["types"] if i.get("enabled", True)]
-
-    matched_status = match_vocab(fields.get("status", ""), r["statuses"])
-    if "status" in used and not matched_status and fields.get("status", "").strip():
-        if strict_length:
-            raise ValueError("进度不在配置的选项中")
-        matched_status = enabled_statuses[0]
 
     matched_type = match_vocab(fields.get("type", ""), r["types"])
     if "type" in used and not matched_type and fields.get("type", "").strip():
@@ -378,7 +349,6 @@ def render(r, fields, *, strict_length=True):
         "topic": topic,
         "scope": clean_optional(title_text(fields.get("scope", ""))),
         "project": marker if legacy else "",
-        "status": pick_label(matched_status, lang) if matched_status else "",
         "type": pick_label(matched_type, lang) if matched_type else "",
         "icon": title_icon(fields.get("icon")) if "icon" in used else "",
         "branch": clean_optional(fields.get("branch", "")),
@@ -431,7 +401,6 @@ def default_rules():
         "update_mode": "topic",
         "model": "auto",
         "effort": "low",
-        "statuses": copy.deepcopy(DEFAULT_STATUSES),
         "types": copy.deepcopy(DEFAULT_TYPES),
         "content_icons": [],
         "marker_mode": "off",

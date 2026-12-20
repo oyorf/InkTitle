@@ -33,10 +33,14 @@ header,footer{flex:none}
 header .wrap:first-child,h1,.hdr-right,#master,.caption,.cap-right,.line,nav,button,.slider,footer .wrap,.sep-row,.org-toolbar,.chk-inline,.btn-pair{display:flex;align-items:center}
 header .wrap:first-child,.caption,.line,.space-between{justify-content:space-between;gap:10px}
 header .wrap:first-child{min-height:48px}
-.hdr-secondary{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-bottom:4px}
-#showLocked{height:24px;padding:0 8px;gap:4px;border:0;border-radius:7px;background:var(--wash);color:var(--deep);font-size:12px}
-#showLocked:enabled:hover{background:var(--light)}
-#showLocked svg{width:14px;height:14px}
+.hdr-secondary{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 8px;margin-bottom:4px}
+.hdr-secondary button{height:24px;padding:0 8px;gap:4px;border:0;border-radius:7px;background:var(--wash);color:var(--deep);font-size:12px}
+.hdr-secondary button:enabled:hover{background:var(--light)}
+.hdr-secondary button:disabled{color:var(--muted);opacity:.8}
+.hdr-secondary button svg{width:14px;height:14px}
+#syncFeedback{font-size:12px;line-height:18px;color:var(--muted);margin-bottom:6px;overflow-wrap:anywhere}
+#syncPrompt{width:100%;font-size:12px;line-height:18px;margin:4px 0 0;resize:vertical}
+#retryWrites{margin-left:6px;height:24px}
 h1{font:700 19px/1.25 "Helvetica Neue","PingFang SC",var(--body);gap:7px;white-space:nowrap}
 .brand-name{display:flex;align-items:baseline;gap:7px}
 #brandVersion{color:var(--faint);font:500 11.5px/14px var(--body);font-variant-numeric:tabular-nums}

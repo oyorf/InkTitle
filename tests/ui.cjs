@@ -77,7 +77,31 @@ function request(method, params = {}) {
     let generated, applied, failSuggest = false, failOne = false;
     let saveCount = 0, rejectSave = false, blockSave = null;
     let rejectToggle = false, hookTrust = 'trusted';
+    let stale = [], retry = [], syncRequest = null, sends = 0, retries = 0;
+    await page.exposeFunction('sendSync', async params => {
+      assert.equal(params.role, 'user');
+      assert.match(params.content[0].text, /sync_ink_title_sidebar.*demo-request/);
+      assert(!params.content[0].text.includes(mockThreads[0].id));
+      sends++;
+      stale = [];
+      return {};
+    });
     await page.exposeFunction('tool', async args => {
+      if (args.name === 'ink_panel_sidebar') return { structuredContent:{available:true, stale, retry} };
+      if (args.name === 'ink_panel_retry') {
+        assert.deepEqual(args.arguments.items, retry);
+        retries++;
+        retry = [];
+        return {structuredContent:{saved:1}};
+      }
+      if (args.name === 'ink_panel_start_sync') {
+        syncRequest = args.arguments.items;
+        return {structuredContent:{requestId:'demo-request', done:false}};
+      }
+      if (args.name === 'ink_panel_sync_status') {
+        assert.equal(args.arguments.requestId, 'demo-request');
+        return {structuredContent:{done:true, confirmed:1, skipped:0, unconfirmed:0}};
+      }
       if (args.name === 'ink_panel_toggle') {
         assert.deepEqual(Object.keys(args.arguments).sort(), ['enabled', 'revision']);
         if (rejectToggle) return {isError:true,content:[{text:'设置已在别处更改'}]};
@@ -183,9 +207,9 @@ function request(method, params = {}) {
         const result = method === 'ui/initialize' ? {
           protocolVersion: params.protocolVersion,
           hostInfo: { name: 'test', version: '1' },
-          hostCapabilities: {},
+          hostCapabilities: window.disableMessages ? {} : {message:{text:{}}},
           hostContext: { theme: 'light', displayMode: 'inline' },
-        } : await window.tool(params);
+        } : method === 'ui/message' ? await window.sendSync(params) : await window.tool(params);
         e.source.postMessage({ jsonrpc: '2.0', id, result }, '*');
       });
     });
@@ -205,6 +229,34 @@ function request(method, params = {}) {
     };
     const field = selector => ui.locator(selector);
     const click = selector => field(selector).click();
+    await field('#syncLabel').getByText('补刷异常标题（0）').waitFor();
+    assert(await field('#syncSidebar').isDisabled());
+    stale = [{id:mockThreads[0].id, key:'demo-revision'}];
+    await click('#reload');
+    await field('#syncLabel').getByText('补刷异常标题（1）').waitFor();
+    await click('#syncSidebar');
+    assert(await field('#syncSidebar').isDisabled());
+    await field('#syncNote').getByText('已确认同步 1 条').waitFor();
+    assert.equal(sends, 1);
+    assert.deepEqual(syncRequest, [{id:mockThreads[0].id, key:'demo-revision'}]);
+    assert(await field('#syncSidebar').isDisabled());
+    retry = [{id:mockThreads[1].id, key:'failed-write'}];
+    await click('#reload');
+    await field('#retryWrites').getByText('重试写入（1）').waitFor();
+    assert(await field('#syncSidebar').isDisabled());
+    await click('#retryWrites');
+    await field('#syncNote').getByText('已重试并写入 1 条。').waitFor();
+    assert.equal(retries, 1);
+    await page.evaluate(() => {window.disableMessages = true;});
+    stale = [{id:mockThreads[0].id, key:'demo-revision'}];
+    ui = await mount();
+    await click('#syncSidebar');
+    await field('#syncPrompt').waitFor();
+    assert.match(await field('#syncPrompt').inputValue(), /sync_ink_title_sidebar.*demo-request/);
+    assert.equal(sends, 1);
+    stale = [];
+    await page.evaluate(() => {window.disableMessages = false;});
+    ui = await mount();
     const configFile = path.join(temp, 'ink-title', 'rules.json');
     const readConfig = () => JSON.parse(fs.readFileSync(configFile));
     const savePanel = () => field('#saved').getByText('已保存', {exact:true}).waitFor({timeout:10000});
@@ -370,54 +422,35 @@ function request(method, params = {}) {
     await page.setViewportSize({width: 390, height: 680});
     await click('[data-page=strategy]');
     assert.equal(await field('[data-slot=project]').count(), 0);
-    await click('[data-strategy=project_progress]');
-    assert.equal(await field('#statusEditLabel').innerText(), '编辑进度文字');
-    assert(await field('#statusRows').isHidden());
+    assert.equal(await field('[data-strategy=project_progress], [data-slot=status], #statusRows, option[value=progress]').count(), 0);
+    assert.equal(await field('#update_mode option').count(), 2);
+    await click('[data-strategy=type]');
+    assert.equal(await field('#typeEditLabel').innerText(), '编辑类型文字');
+    assert(await field('#typeRows').isHidden());
     assert.equal(await field('#vocabBox details:visible').count(), 1);
     assert(await field('#sepRow').isHidden());
-    const showBuilder = () => field('#slotToggles').evaluate(e => {
-      const panel = document.getElementById('scroll');
-      panel.scrollTop += e.getBoundingClientRect().top - panel.getBoundingClientRect().top - 138;
-    });
-    await showBuilder();
     const hostTheme = theme => page.evaluate(theme => document.querySelector('iframe').contentWindow.postMessage({
       jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{theme},
     }, '*'), theme);
     await hostTheme('dark');
     await field('html[data-theme=dark]').waitFor();
-    await shot('status-text');
-    await click('#statusVocabWrap summary');
-    assert(await field('#statusRows').isVisible());
-    assert.equal(await field('#vocabBox .vocab-icon:visible').count(),0);
-    assert.equal(await field('#statusVocabWrap .vocab-columns span:visible').count(),3);
-    assert(await inView('#addStatus'));
-    await shot('status-edit');
-    const verifyLabel = field('#statusRows .vocab-row').nth(3).locator('input').first();
-    await verifyLabel.fill('待测试');
-    assert.equal(await field('.sb-item.is-active').innerText(), '暗色主题与双栏预览 · 待测试');
-    await verifyLabel.fill('待验证');
+    await click('#typeVocabWrap summary');
+    assert(await field('#typeRows').isVisible());
+    assert.equal(await field('#typeVocabWrap .vocab-columns span:visible').count(),3);
+    const typeLabel = field('#typeRows .vocab-row').first().locator('input').first();
+    await typeLabel.fill('开发');
+    assert.match(await field('.sb-item.is-active').innerText(), /开发/);
+    await typeLabel.fill('功能');
     await hostTheme('light');
     await page.setViewportSize({width:320, height:600});
     await fits();
     await page.setViewportSize({width:390, height:680});
     await click('[data-slot=icon]');
-    assert.equal(await field('#statusEditLabel').innerText(), '编辑进度文字');
-    assert.equal(await field('#statusRows .vocab-row').first().locator('input').count(), 3);
-    assert.match(await field('.sb-item.is-active').innerText(), /^🎨 .* · 待验证$/);
-    await click('[data-slot=icon]');
-    await click('[data-strategy=type]');
-    assert.equal(await field('#typeEditLabel').innerText(), '编辑类型文字');
-    await click('#typeVocabWrap summary');
-    await click('[data-slot=icon]');
     assert.equal(await field('#typeRows .vocab-row').first().locator('input').count(), 3);
     assert.match(await field('.sb-item.is-active').innerText(), /^🎨 /);
-    await click('[data-slot=status]');
-    await click('#statusVocabWrap summary');
-    assert(await field('#statusRows').isVisible());
-    assert.equal(await field('#vocabBox .vocab-icon').count(), 0);
-    await click('[data-strategy=project_progress]');
-    assert(await field('#statusRows').isHidden());
-    assert.equal(await field('#template').inputValue(), '{topic} · {status}');
+    await click('[data-strategy=minimal]');
+    assert(await field('#vocabBox').isHidden());
+    assert.equal(await field('#template').inputValue(), '{topic}');
     await click('[data-page=projects]');
     assert.equal(await field('#tab-projects').innerText(), '标识');
     assert(await field('#preview').isHidden());
@@ -445,7 +478,7 @@ function request(method, params = {}) {
     await click('[name=marker_mode][value=name]');
     assert(await field('#modeHelp').isVisible());
     await click('#tab-strategy');
-    assert.equal(await field('.sb-item.is-active').innerText(), '暗色主题与双栏预览 · 待验证');
+    assert.equal(await field('.sb-item.is-active').innerText(), '暗色主题与双栏预览');
     await click('#tab-projects');
     await click('#add');
     await click('#scanProjects');
@@ -735,13 +768,13 @@ function request(method, params = {}) {
     // Import a legacy template, check its slot, then restore the saved configuration.
     await click('#tab-general');
     await click('#importBtn');
-    await field('#transferJson').fill(JSON.stringify({template:'{project}｜{topic} · {status}', projects:{demo:'旧简称'}}));
+    await field('#transferJson').fill(JSON.stringify({template:'{project}｜{topic} · {status}', strategy:'project_progress', update_mode:'progress', projects:{demo:'旧简称'}}));
     await click('#applyImportBtn');
     await click('#tab-projects');
     assert(await field('#legacyHint').isVisible());
-    assert.equal(await field('#markPreview').innerText(), '旧简称｜暗色主题与双栏预览 · 待验证');
+    assert.equal(await field('#markPreview').innerText(), '旧简称｜暗色主题与双栏预览');
     await click('[name=marker_mode][value=off]');
-    assert.equal(await field('#markPreview').innerText(), '暗色主题与双栏预览 · 待验证');
+    assert.equal(await field('#markPreview').innerText(), '暗色主题与双栏预览');
     await savePanel();
     await importRules(saved);
     assert(await switchControl.isChecked());
@@ -950,6 +983,7 @@ function request(method, params = {}) {
         await click('[data-page=' + tab + ']');
         await fits();
         if (width === 320) await shot('en-' + tab);
+        if (width === 918 && tab === 'strategy') await shot('strategy-en');
       }
     }
     await click('#langToggle');
@@ -1082,7 +1116,7 @@ function request(method, params = {}) {
     }));
     assert.equal(readConfig().style,'teardown');
     assert.deepEqual(errors, []);
-    console.log('PASS  Autosave, slow writes, retry, conflicts, teardown, InkTitle MCP iframe, 6 strategies, compact preview, inline model test, i18n, organize, dark mode, 320–918 px');
+    console.log('PASS  Autosave, slow writes, retry, conflicts, teardown, InkTitle MCP iframe, 5 strategies, compact preview, inline model test, i18n, organize, dark mode, 320–918 px');
   } finally {
     await browser.close();
     fs.rmSync(temp, { recursive: true, force: true });

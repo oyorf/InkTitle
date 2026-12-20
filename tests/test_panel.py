@@ -99,8 +99,8 @@ class Settings(unittest.TestCase):
         self.call("settings.update", set={"strategy": label})
         self.assertEqual(titles.rules()["template"], original["template"])
         self.assertEqual(titles.rules()["update_mode"], "first")
-        self.call("settings.update", set={"update_mode": "主题或进度 / Topic & progress"})
-        self.assertEqual(titles.rules()["custom_strategy"]["update_mode"], "progress")
+        self.call("settings.update", set={"update_mode": "主题变化 / Topic shift"})
+        self.assertEqual(titles.rules()["custom_strategy"]["update_mode"], "topic")
 
     def test_custom_slot_explicit_deletion_and_old_client(self):
         tpl = "{topic} · {date}"
@@ -180,7 +180,10 @@ class Settings(unittest.TestCase):
 
     def test_app_only_actions_and_resources_and_optional_params(self):
         self.assertEqual([tool["name"] for tool in panel.TOOLS if "model" in
-                          tool["_meta"]["ui"]["visibility"]], ["open_ink_title_settings"])
+                          tool["_meta"]["ui"]["visibility"]], ["open_ink_title_settings", "sync_ink_title_sidebar"])
+        self.assertEqual(self.call("ink_panel_sidebar"), dict(available=False, stale=[], retry=[]))
+        with self.assertRaises(ValueError):
+            self.call("sync_ink_title_sidebar", requestId="never-clicked")
         self.assertNotIn('data-preview="true"', panel.html())
         self.assertIn('data-preview="true"', panel.html(True))
         self.assertNotIn("<script src=", panel.html())

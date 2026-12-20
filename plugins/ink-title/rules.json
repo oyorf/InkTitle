@@ -9,14 +9,6 @@
   "update_mode": "topic",
   "model": "auto",
   "effort": "low",
-  "statuses": [
-    {"label": "讨论中", "en": "Discussing", "enabled": true},
-    {"label": "进行中", "en": "WIP", "enabled": true},
-    {"label": "待确认", "en": "Review", "enabled": true},
-    {"label": "待验证", "en": "Verify", "enabled": true},
-    {"label": "已完成", "en": "Done", "enabled": true},
-    {"label": "受阻", "en": "Blocked", "enabled": true}
-  ],
   "types": [
     {"label": "功能", "en": "Feat", "enabled": true},
     {"label": "修Bug", "en": "Fix", "enabled": true},

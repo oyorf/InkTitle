@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
+import time
 import subprocess
 import sys
 import tempfile
@@ -40,12 +42,13 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     with m.Server() as server:
         hooks = server.call("hooks/list", cwds=[str(repo)])["data"][0]["hooks"]
         ours = [h for h in hooks if h.get("pluginId") == plugin["pluginId"]]
-        by_event = {h["eventName"]: h for h in ours}
-        assert set(by_event) == {"userPromptSubmit", "stop"}, ours
-        assert by_event["userPromptSubmit"]["trustStatus"] == "untrusted"
-        assert by_event["stop"]["trustStatus"] == "untrusted"
-        assert by_event["stop"]["async"] is False
-        assert by_event["stop"]["timeoutSec"] == 20
+        by_action = {h["command"].split()[-1]: h for h in ours}
+        assert len(ours) == 2 and set(by_action) == {"hook", "stop"}, ours
+        for action, h in by_action.items():
+            assert h["trustStatus"] == "untrusted"
+            assert h["eventName"] == ("stop" if action == "stop" else "userPromptSubmit")
+            assert not h["async"]
+            assert h["timeoutSec"] == {"hook":5, "stop":2}[action]
 
         skills = server.call("skills/list", cwds=[str(repo)], forceReload=True)["data"][0]
         assert any(s["name"].endswith(":organize-titles") and s["enabled"] for s in skills["skills"])
@@ -69,6 +72,8 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
             return response["structuredContent"]
 
         assert setting("settings.read")["layout"][0]["items"] == [{"kind": "property", "property": "enabled"}]
+        assert "sync_ink_title_sidebar" in status["tools"]
+        assert setting("ink_panel_sidebar") == {"available":False, "stale":[], "retry":[]}
         # Prove the installed plugin uses this isolated fixture before any writes.
         m.save(m.CONFIG, dict(model="", effort="", style=tid))
         loaded = setting("ink_panel_load")
@@ -91,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         restored = setting("ink_panel_load")["rules"]
         assert all(restored[k] == v for k, v in stored.items())
         print("PASS  saved custom strategy survives a native settings round trip")
-        print("PASS  installed InkTitle MCP settings, embedded page, and both hooks via Codex app-server")
+        print("PASS  installed InkTitle MCP settings, embedded page, and two hooks via Codex app-server")
 
     # A full-path marker works on an installed copy without repeating model guesses.
     m.save(m.CONFIG, {"marker_mode": "both", "projects": {str(repo): "工具"},
@@ -111,27 +116,25 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         "projects": {repo.name: "工具"},
     })
     if sys.platform == "win32":
-        def native_command(event, action):
-            command = by_event[event]["command"]
+        def native_command(action):
+            command = by_action[action]["command"]
             assert command.startswith(("python -I ", "py -3 -I ")) and command.endswith(" " + action), command
             assert str(installed / "titles.py").lower() in command.replace("/", chr(92)).lower()
             return [*command.split(" -I ",1)[0].split(), "-I", "-B", "-X", "utf8", str(installed/"titles.py"), action]
-        command = native_command("userPromptSubmit","hook")
-        stop_cmd = native_command("stop","stop")
+        command, stop_cmd = map(native_command, ("hook", "stop"))
     else:
-        command = shlex.split(by_event["userPromptSubmit"]["command"])
-        stop_cmd = shlex.split(by_event["stop"]["command"])
+        command, stop_cmd = (shlex.split(by_action[a]["command"]) for a in ("hook", "stop"))
         assert command == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "hook"], command
         assert stop_cmd == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "stop"], stop_cmd
-    print("PASS  Codex discovers both packaged hooks and both skills cleanly")
+    print("PASS  Codex discovers both hooks and both skills cleanly")
 
     event = dict(hook_event_name="UserPromptSubmit", session_id=tid, turn_id=turn, cwd=str(repo))
 
     def submit():
         return run(*command, payload=event)
 
-    def prepare(status="进行中"):
-        payload = json.dumps({"project": "工具", "topic": "测试会话标题", "status": status}, ensure_ascii=False)
+    def prepare(topic="测试会话标题"):
+        payload = json.dumps({"project": "工具", "topic": topic}, ensure_ascii=False)
         return run(*command[:-1], "apply", event["turn_id"], "--cwd", str(repo), "--payload", payload)
 
     def simulate_rename(name):
@@ -161,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     simulate_rename("系统标题")
     desktop_pair(m.DESKTOP_LOGS, tid, list(m.name_events(tid))[-1]["updated_at"])
     proposal = prepare()
-    assert proposal == {"ready": True, "title": "工具｜测试会话标题 · 进行中"}, proposal
+    assert proposal == {"ready": True, "title": "工具｜测试会话标题"}, proposal
     with m.Server() as server:
         assert server.thread(tid)["name"] == proposal["title"]
     print("PASS  first turn, system title, guarded apply --payload, app-server rename and readback")
@@ -170,10 +173,10 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     event["turn_id"] = str(uuid4())
     record("event_msg", type="task_started", turn_id=event["turn_id"])
     assert submit()["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
-    assert prepare("已完成")["ready"]
+    assert prepare("另一项任务")["ready"]
     with m.Server() as server:
-        assert server.thread(tid)["name"] == "工具｜测试会话标题 · 已完成"
-    print("PASS  second turn updates status and persists")
+        assert server.thread(tid)["name"] == "工具｜另一项任务"
+    print("PASS  second turn updates topic and persists")
 
     record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
     event["turn_id"] = str(uuid4())
@@ -226,7 +229,7 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
             assert "旧会话首次接管" in submit()["hookSpecificOutput"]["additionalContext"]
             assert prepare()["ready"]
             managed_id = tid
-            expected = "工具｜测试会话标题 · 进行中"
+            expected = "工具｜测试会话标题"
         with m.Server() as server:
             assert server.thread(tid)["name"] == expected
     print("PASS  real app-server readback for resumed system title and unchanged handwritten title")
@@ -245,3 +248,141 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         assert server.thread(managed_id)["name"] == "整理测试"
         assert server.thread(tid)["name"] == "手写旧标题"
     print("PASS  batch organizer skips a locked chat and verifies a selected title across app servers")
+
+    if sys.platform == "darwin":
+        # Use the installed commands and real app-server in the isolated HOME.
+        # Route only model calls to a slow, observable local process.
+        real = shutil.which("codex")
+        shim = root / ".local/bin/codex"
+        shim.parent.mkdir(parents=True)
+        shim.write_text("""#!/usr/bin/python3 -I
+import json, os, subprocess, sys, threading
+from pathlib import Path
+assert sys.argv[1] == "app-server"
+real = subprocess.Popen([os.environ["INK_TEST_CLI"], "app-server"],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def forward():
+    for line in real.stdout:
+        print(line, flush=True, end="")
+def send(**obj):
+    print(json.dumps(obj),flush=True)
+def record(name):
+    with (Path.home() / name).open("a") as f:
+        print(os.getpid(), file=f)
+def complete():
+    send(method="item/completed", params=dict(threadId="private", turnId="naming",
+        item=dict(type="agentMessage",text=json.dumps(dict(topic="最新任务",scope="测试",should_update=True)))))
+    send(method="turn/completed",params=dict(threadId="private",turn=dict(id="naming",status="completed")))
+threading.Thread(target=forward,daemon=True).start()
+for line in sys.stdin:
+    req = json.loads(line)
+    method, params = req["method"], req.get("params", {})
+    if method == "thread/start":
+        assert params["ephemeral"] and params["isolatedDynamicTools"] and not params["environments"]
+        send(id=req["id"],result=dict(thread=dict(id="private")))
+    elif method == "turn/start":
+        assert params["outputSchema"]["additionalProperties"] is False
+        assert params["threadId"] == "private" and params["summary"] == "none"
+        record("calls")
+        send(id=req["id"],result=dict(turn=dict(id="naming")))
+        timer = threading.Timer(float(os.environ["INK_TEST_DELAY"]), complete)
+        timer.daemon = True
+        timer.start()
+    elif method == "turn/interrupt":
+        assert params == dict(threadId="private", turnId="naming")
+        timer.cancel()
+        record("cancelled")
+        send(id=req["id"],result={})
+    else:
+        print(line,file=real.stdin,end="",flush=True)
+real.stdin.close()
+real.wait()
+""")
+        shim.chmod(0o700)
+        assert real and Path(m.runtime.codex()) == shim
+        os.environ["INK_TEST_CLI"] = real
+        m.save(m.CONFIG, {"model": "auto", "update_mode": "topic", "template": "{scope}｜{topic}"})
+        tid = str(uuid4())
+        os.environ["CODEX_THREAD_ID"] = tid
+        path = path.with_name(now.strftime("rollout-%Y-%m-%dT%H-%M-%S-") + tid + ".jsonl")
+        record("session_meta", id=tid, timestamp=stamp, cwd=str(repo), originator="Codex Desktop",
+               source="vscode", thread_source="user", cli_version="0.179.0", model_provider="openai")
+
+        def next_turn(delay):
+            os.environ["INK_TEST_DELAY"] = str(delay)
+            if event["session_id"] == tid:
+                record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
+            event.update(session_id=tid, turn_id=str(uuid4()), prompt="测试消息")
+            record("event_msg", type="task_started", turn_id=event["turn_id"],
+                   started_at=int(datetime.datetime.now().timestamp()))
+            record("event_msg", type="user_message", message="测试消息", images=[], local_images=[], text_elements=[])
+            assert submit() == {}
+
+        def finish():
+            return run(*stop_cmd, payload={**event, "hook_event_name": "Stop"})
+
+        def wait_for(predicate, timeout=5):
+            deadline = time.monotonic() + timeout
+            while not predicate():
+                assert time.monotonic() < deadline, (
+                    m.read(m.state_path(tid)), (m.DATA/"last-error.json").read_text()
+                    if (m.DATA/"last-error.json").exists() else "worker did not finish")
+                time.sleep(.01)
+
+        calls, cancelled = root / "calls", root / "cancelled"
+        def pids(file):
+            return file.read_text().splitlines() if file.exists() else []
+
+        start = time.monotonic()
+        next_turn(10)
+        wait_for(lambda: len(pids(calls)) == 1)
+        launch = time.monotonic() - start
+        assert launch < 3, launch
+        for expected in (1, 2):
+            sent = time.monotonic()
+            next_turn(10 if expected == 1 else .35)
+            wait_for(lambda: len(pids(cancelled)) == expected)
+            elapsed = time.monotonic() - sent
+            assert elapsed < 1.5, elapsed
+            wait_for(lambda: len(pids(calls)) == expected + 1)
+        assert pids(cancelled) == pids(calls)[:2]
+        assert not list(m.name_events(tid))
+        print(f"PASS  worker launched in {launch:.3f}s, two model interrupts observed, last within {elapsed:.3f}s")
+        time.sleep(.6)
+        assert not list(m.name_events(tid))
+        simulate_rename("桌面端自动标题")
+        desktop_pair(m.DESKTOP_LOGS, tid, list(m.name_events(tid))[-1]["updated_at"])
+        wait_for(lambda: m.read(m.state_path(tid)).get("issued"))
+        assert len(pids(calls)) == 3
+        with m.Server() as server:
+            assert server.thread(tid)["name"] == "测试｜最新任务"
+        assert len(list(m.name_events(tid))) == 2
+        assert m.read(m.state_path(tid))["turn"] == event["turn_id"]
+        started = time.monotonic()
+        assert finish() == {}
+        elapsed = time.monotonic() - started
+        assert elapsed < .6
+        print(f"PASS  only latest committed, long response Stop {elapsed:.3f}s")
+
+        for delay in (.45, 2.5):
+            # No system title. The first title must be released by Stop.
+            tid = str(uuid4())
+            os.environ["CODEX_THREAD_ID"] = tid
+            path = path.with_name(now.strftime("rollout-%Y-%m-%dT%H-%M-%S-") + tid + ".jsonl")
+            record("session_meta", id=tid, timestamp=stamp, cwd=str(repo), originator="Codex Desktop",
+                   source="vscode", thread_source="user", cli_version="0.179.0", model_provider="openai")
+            count = len(pids(calls))
+            next_turn(delay)
+            wait_for(lambda: len(pids(calls)) == count+1)
+            started = time.monotonic()
+            assert finish() == {}
+            elapsed = time.monotonic() - started
+            on_time = bool(m.read(m.state_path(tid)).get("issued"))
+            assert elapsed < 1.8 and on_time == (delay < 1), (elapsed,on_time)
+            record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
+            wait_for(lambda: m.read(m.state_path(tid)).get("issued"))
+            with m.Server() as server:
+                assert server.thread(tid)["name"] == "测试｜最新任务"
+            assert len(list(m.name_events(tid))) == 1 and len(pids(calls)) == count+1
+            print(f"PASS  short answer Stop {elapsed:.3f}s, persisted before completion={on_time}, no duplicate")
+        assert not (m.DATA / "last-error.json").exists()

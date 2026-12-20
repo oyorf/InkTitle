@@ -15,7 +15,7 @@ InkCat.bind($('brand'), 'wave');
 
 // Same title units as strategies._TITLE_UNIT, including hyphenated words and icons.
 const TITLE_UNIT = /[A-Za-z0-9]+(?:['’._-][A-Za-z0-9]+)*|\S[\ufe0e\ufe0f\u{1f3fb}-\u{1f3ff}]*/gu;
-const SLOT_ORDER = ['icon', 'project', 'scope', 'type', 'topic', 'status', 'branch', 'date'];
+const SLOT_ORDER = ['icon', 'project', 'scope', 'type', 'topic', 'branch', 'date'];
 const SEPS = [
   {id: '｜', label: '｜'},
   {id: ' | ', label: '|'},
@@ -63,6 +63,7 @@ function lock(value) {
   $('langToggle').disabled = $('reload').disabled = $('recheck').disabled = busy || markers.editingNow();
   $('sample').disabled = busy;
   organizer.controls();
+  sidebarSync.render();
 }
 
 function options(el, list, selected) {
@@ -90,6 +91,7 @@ function applyI18n() {
   $('langToggle').textContent = uiLang === 'zh' ? 'EN' : '中文';
   text('previewType', d.previewCaption);
   $('showLocked').title = d.organizeSec.lockReason;
+  sidebarSync.render();
   $('lockedBack').setAttribute('aria-label', d.organizeSec.closeLocks);
   $('orgCwd').setAttribute('aria-label', d.organizeSec.folderLabel);
   $('orgLimit').setAttribute('aria-label', d.organizeSec.limitLabel);
@@ -145,8 +147,19 @@ function renderTrust() {
   }
 }
 
+function collapseSlots(text) {
+  return text
+    .replace(/\[\s*\0\s*\]|【\s*\0\s*】|\(\s*\0\s*\)|（\s*\0\s*）/g, '\0')
+    .replace(/^(?:\s*\0\s*[｜|·/—:-]*\s*)+|(?:\s*[｜|·/—:-]*\s*\0\s*)+$/g, '')
+    .replace(/\s*[｜|·/—:-]+\s*\0(\s*[｜|·/—:-]+\s*)/g, '$1')
+    .replace(/\s*\0\s*[｜|·/—:-]+\s*|\s*[｜|·/—:-]+\s*\0\s*/g, ' ')
+    .replace(/\0/g, '').replace(/\s+/g, ' ').trim();
+}
+
 function normalizeTemplate(tpl) {
-  return tpl.replace(/\{\{|\}\}|\{content_icon\}/g, token => token === '{content_icon}' ? '{icon}' : token);
+  const text = tpl.replace(/\{\{|\}\}|\{content_icon\}|\{status\}/g, token =>
+    token === '{content_icon}' ? '{icon}' : token === '{status}' ? '\0' : token);
+  return text.includes('\0') ? collapseSlots(text) : text;
 }
 
 function templateFields(tpl) {
@@ -170,8 +183,6 @@ function renderPreviewTitle(r, sampleRow, entry = markers.example()) {
   const rowLang = (r.title_lang === 'zh' || r.title_lang === 'en') ? r.title_lang : previewLang;
   const topic = sampleRow.topic[rowLang] || sampleRow.topic.zh;
   const dispLang = detectPreviewLang(r, topic);
-  const stItem = r.statuses.find(s => s.enabled && (s.label === sampleRow.status.zh || s.en === sampleRow.status.en))
-    || r.statuses.find(s => s.enabled) || {label: sampleRow.status.zh, en: sampleRow.status.en};
   const tpItem = r.types.find(t => t.enabled && (t.label === sampleRow.type.zh || t.en === sampleRow.type.en))
     || r.types.find(t => t.enabled) || {label: sampleRow.type.zh, en: sampleRow.type.en};
   const used = templateFields(r.template);
@@ -182,7 +193,6 @@ function renderPreviewTitle(r, sampleRow, entry = markers.example()) {
     topic,
     scope: sampleRow.scope[rowLang] || sampleRow.scope.zh,
     project: proj,
-    status: dispLang === 'en' ? (stItem.en || stItem.label) : stItem.label,
     type: dispLang === 'en' ? (tpItem.en || tpItem.label) : tpItem.label,
     icon: sampleRow.icon || '',
     branch: sampleRow.branch,
@@ -197,15 +207,11 @@ function renderPreviewTitle(r, sampleRow, entry = markers.example()) {
       iconUsed = true;
     }
     return map[k] || '\0';
-  })
-    .replace(/\[\s*\0\s*\]|【\s*\0\s*】|\(\s*\0\s*\)|（\s*\0\s*）/g, '\0')
-    .replace(/^(?:\s*\0\s*[｜|·/—:-]*\s*)+|(?:\s*[｜|·/—:-]*\s*\0\s*)+$/g, '')
-    .replace(/\s*[｜|·/—:-]+\s*\0(\s*[｜|·/—:-]+\s*)/g, '$1')
-    .replace(/\s*\0\s*[｜|·/—:-]+\s*|\s*[｜|·/—:-]+\s*\0\s*/g, ' ')
-    .replace(/\0/g, '').replace(/\s+/g, ' ').trim();
-  if (!proj || used.includes('project')) return body;
+  });
+  const title = collapseSlots(body);
+  if (!proj || used.includes('project')) return title;
   const prefix = proj + (dispLang === 'en' ? ' | ' : '｜');
-  return body.startsWith(prefix) ? body : prefix + body;
+  return title.startsWith(prefix) ? title : prefix + title;
 }
 
 function setPreviewExpanded(expanded) {
@@ -374,9 +380,9 @@ function inferSeparator(tpl) {
   return currentSep;
 }
 
-function fixedSeparator(previous, next) {
+function fixedSeparator(previous) {
   if (['icon', 'type'].includes(previous)) return ' ';
-  return next === 'status' ? ' · ' : null;
+  return null;
 }
 
 function buildTemplateFromBlocks(orderedSlots, sep) {
@@ -389,7 +395,7 @@ function buildTemplateFromBlocks(orderedSlots, sep) {
       continue;
     }
     const prev = orderedSlots[i - 1];
-    parts.push((fixedSeparator(prev, slot) ?? sep) + token);
+    parts.push((fixedSeparator(prev) ?? sep) + token);
   }
   return parts.join('');
 }
@@ -451,7 +457,7 @@ function renderBuilder() {
     return pill;
   }));
 
-  $('sepRow').hidden = !active.some((slot, index) => index > 0 && fixedSeparator(active[index - 1], slot) === null);
+  $('sepRow').hidden = !active.some((slot, index) => index > 0 && fixedSeparator(active[index - 1]) === null);
   $('sepChoices').replaceChildren(...SEPS.map(s => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -543,7 +549,6 @@ for (const panel of all('#vocabBox details')) {
 function renderVocabEditors() {
   const slots = templateFields($('template').value);
   const d = dict().strategySec;
-  const status = slots.includes('status');
   const type = slots.includes('type');
   function group(key, visible, title) {
     const panel = $(key + 'VocabWrap');
@@ -563,17 +568,14 @@ function renderVocabEditors() {
       return span;
     }));
   }
-  group('status', status, d.editStatus);
   group('type', type, d.editType);
-  $('vocabBox').hidden = !status && !type;
+  $('vocabBox').hidden = !type;
 }
 
 let legacyContentIcons = [];
 function fillVocabLists(r) {
   for (const group of all('#vocabBox details')) group.open = false;
   legacyContentIcons = Array.isArray(r.content_icons) ? r.content_icons : [];
-  $('statusRows').replaceChildren();
-  (r.statuses || []).forEach(item => makeVocabRow($('statusRows'), item));
   $('typeRows').replaceChildren();
   (r.types || []).forEach(item => makeVocabRow($('typeRows'), item));
   renderVocabEditors();
@@ -605,10 +607,9 @@ function effort(selected = '') {
 }
 
 function collect(validate = false) {
-  const statuses = readVocabRows($('statusRows'), validate);
   const types = readVocabRows($('typeRows'), validate);
-  if (validate && (!statuses.some(s => s.enabled) || !types.some(t => t.enabled))) {
-    throw Error(uiLang === 'zh' ? '请至少保留并启用一个进度与类型选项' : 'Enable at least one status and task type');
+  if (validate && !types.some(t => t.enabled)) {
+    throw Error(uiLang === 'zh' ? '请至少保留并启用一个类型选项' : 'Enable at least one task type');
   }
   const tpl = $('template').value;
   if (validate && !templateFields(tpl).includes('topic')) throw Error(dict().strategySec.missingTopic);
@@ -624,7 +625,7 @@ function collect(validate = false) {
     model: $('model').value,
     effort: $('effort').value,
     content_icons: legacyContentIcons,
-    statuses, types,
+    types,
     ...markers.values(),
     replace_projects: true,
     style: $('style').value,
@@ -695,6 +696,87 @@ function populateOrganizeModels() {
   options(sel, opts.length ? opts : [['', dict().generalSec.followChat]], chosen || opts[0]?.[0] || '');
   sel.disabled = !opts.length;
 }
+
+// A click can only submit the exact revisions returned by the last check.
+const sidebarSync = (() => {
+  const sync = $('syncSidebar'), retry = $('retryWrites'), prompt = $('syncPrompt');
+  let snapshot, running = false, checking = false, note = '', error = false;
+  const label = (key, n) => tr('sync.' + key, {n});
+  function render() {
+    const d = dict().sync, count = snapshot?.stale.length, failed = snapshot?.retry.length;
+    const unavailable = snapshot && !snapshot.available;
+    sync.disabled = busy || checking || running || !count || unavailable;
+    sync.title = unavailable ? d.unavailableHelp : d.help;
+    text('syncLabel', running ? d.busy : unavailable ? d.unavailable : label('label', count ?? '…'));
+    retry.hidden = !failed;
+    retry.disabled = busy || checking || running;
+    text('retryWrites', label('retry', failed || 0));
+    const message = [note, !running && count && d.hint, !running && failed && d.failed].filter(Boolean).join(' ');
+    text('syncNote', message);
+    $('syncNote').classList.toggle('error', error);
+    $('syncFeedback').hidden = !message && prompt.hidden;
+  }
+  async function check() {
+    if (running || checking || !state) return;
+    checking = true;
+    render();
+    try {
+      snapshot = await api('sidebar');
+    } catch {
+      snapshot = {available:false, stale:[], retry:[]};
+    } finally {
+      checking = false;
+      render();
+    }
+  }
+  async function start(kind) {
+    const items = snapshot?.[kind].slice(0, 20);
+    if (busy || checking || running || !items?.length) return;
+    running = true;
+    error = false;
+    note = '';
+    render();
+    try {
+      if (kind === 'retry') {
+        const result = await api('retryWrites', {items});
+        note = label('retried', result.saved);
+        return;
+      }
+      let result = await api('startSync', {items});
+      if (!result.done) {
+        const requestId = result.requestId;
+        const message = tr('sync.request', {id:requestId});
+        const sent = await api.sendSync(message).catch(() => false);
+        note = sent ? dict().sync.waiting : dict().sync.fallback;
+        prompt.hidden = sent;
+        prompt.value = sent ? '' : message;
+        render();
+        const until = Date.now() + 300000;
+        while (!result.done && Date.now() < until) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          result = await api('syncStatus', {requestId});
+        }
+      }
+      note = result.done ? [label('result', result.confirmed),
+        result.skipped && label('skipped', result.skipped),
+        result.unconfirmed && label('unknown', result.unconfirmed)].filter(Boolean).join(' · ') : dict().sync.timeout;
+      error = !result.done || !!result.unconfirmed;
+    } catch (e) {
+      note = e.message;
+      error = true;
+    } finally {
+      prompt.hidden = true;
+      prompt.value = '';
+      running = false;
+      await check();
+    }
+  }
+  sync.onclick = () => start('stale');
+  retry.onclick = () => start('retry');
+  prompt.onclick = () => prompt.select();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  return {render, check};
+})();
 
 // A selection is local to its directory. Review only contains the requested rows.
 const organizer = (() => {
@@ -1044,6 +1126,7 @@ const organizer = (() => {
           Object.assign(item, original, {draft:null, error:''});
         }
       });
+      sidebarSync.check();
       // An unchanged suggestion has no edit to apply. Return to the original directory
       // and preserve its order, including chats that weren't selected for generation.
       if (review.every(t => !t.error && (t.applied || t.draft == null || t.draft.trim() === t.name))) {
@@ -1081,6 +1164,7 @@ async function load(discard = false) {
     populateOrganizeModels();
     applyI18n();
     statusMsg(state.warning || '', !!state.warning);
+    sidebarSync.check();
   } catch (e) {
     statusMsg(e.message, true);
     if (!state) {
@@ -1322,7 +1406,6 @@ for (const radio of all('input[name=title_lang]')) {
     change();
   };
 }
-$('addStatus').onclick = () => { makeVocabRow($('statusRows')).querySelector('input').focus(); change(); };
 $('addType').onclick = () => { makeVocabRow($('typeRows')).querySelector('input').focus(); change(); };
 markers.init();
 
@@ -1360,8 +1443,12 @@ $('applyImportBtn').onclick = () => {
     const parsed = JSON.parse($('transferJson').value);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error('JSON must be an object');
     const stored = parsed.custom_strategy;
+    if (parsed.update_mode === 'progress') parsed.update_mode = 'topic';
+    if (stored?.update_mode === 'progress') stored.update_mode = 'topic';
+    if (parsed.template) parsed.template = normalizeTemplate(parsed.template);
+    if (parsed.strategy === 'project_progress') delete parsed.strategy;
     if (stored != null && (typeof stored.template !== 'string' || stored.template.length > 200 ||
-        !templateFields(stored.template).includes('topic') || !['first','topic','progress'].includes(stored.update_mode))) {
+        !templateFields(stored.template).includes('topic') || !['first','topic'].includes(stored.update_mode))) {
       throw Error(uiLang === 'zh' ? '自定义策略格式无效' : 'Invalid custom strategy');
     }
     const merged = {...state.defaults, ...parsed};

@@ -19,4 +19,4 @@ Use Windows PowerShell and the native Codex CLI. If `%LOCALAPPDATA%\InkTitle\mar
 
 ## Verify installation
 
-Check `codex plugin marketplace list` for the expected local path and `codex plugin list` for the installed plugin `ink-title@ink-title`. Report any failures or disabled status. Tell the user which directory to keep. Ask them to restart Codex, review the two InkTitle hooks (`UserPromptSubmit` and `Stop`) under Settings → Hooks, and open InkTitle settings in a new chat. Installation alone does not confirm hook approval or a live title update.
+Check `codex plugin marketplace list` for the expected local path and `codex plugin list` for the installed plugin `ink-title@ink-title`. Report any failures or disabled status. Tell the user which directory to keep. Ask them to restart Codex, review both InkTitle handlers (`UserPromptSubmit` and `Stop`) under Settings → Hooks, and open InkTitle settings in a new chat. Installation alone does not confirm hook approval or a live title update.

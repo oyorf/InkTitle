@@ -31,10 +31,19 @@
   </div>
   <div class="wrap hdr-secondary">
     <span id="saved" role="status" aria-live="polite"></span>
+    <button type="button" id="syncSidebar" aria-describedby="syncNote" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5"/></svg>
+      <span id="syncLabel"></span>
+    </button>
     <button type="button" id="showLocked" aria-haspopup="dialog" aria-controls="lockedView" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
       <span data-i18n="organizeSec.lockAction"></span>
     </button>
+  </div>
+  <div class="wrap" id="syncFeedback" hidden>
+    <span id="syncNote" role="status" aria-live="polite"></span>
+    <button type="button" id="retryWrites" class="mini-btn" hidden></button>
+    <textarea id="syncPrompt" readonly hidden rows="2"></textarea>
   </div>
   <div class="wrap" id="help" hidden>
     <span id="hookHelp"></span>
@@ -111,15 +120,10 @@
           <div id="custom" class="custom-wrap" hidden>
             <input id="template" maxlength="200" spellcheck="false" aria-describedby="formatHelp">
             <div id="insertChips" class="insert-chips"></div>
-            <small id="formatHelp" data-i18n="strategySec.formatHelp">必须保留 {topic}；可选 {icon} {scope} {type} {status} {branch} {date}。</small>
+            <small id="formatHelp" data-i18n="strategySec.formatHelp">必须保留 {topic}；可选 {icon} {scope} {type} {branch} {date}。</small>
           </div>
         </div>
         <div id="vocabBox" hidden>
-          <details id="statusVocabWrap" name="vocab" hidden>
-            <summary><span id="statusEditLabel"></span></summary>
-            <div id="statusRows" class="vocab-list"></div>
-            <button id="addStatus" class="link-btn" type="button" data-i18n="strategySec.vocabAdd"></button>
-          </details>
           <details id="typeVocabWrap" name="vocab" hidden>
             <summary><span id="typeEditLabel"></span></summary>
             <div id="typeRows" class="vocab-list"></div>
@@ -179,7 +183,6 @@
           <select id="update_mode">
             <option value="first" data-i18n="generalSec.modeFirst">仅首次</option>
             <option value="topic" data-i18n="generalSec.modeTopic">主题变化</option>
-            <option value="progress" data-i18n="generalSec.modeProgress">主题或进度</option>
           </select>
         </div>
       </div>

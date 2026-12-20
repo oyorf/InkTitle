@@ -38,8 +38,6 @@ node_modules/
 !/previews/organize.png
 !/previews/protection-entry.png
 !/previews/sample-390.png
-!/previews/status-edit.png
-!/previews/status-text.png
 /tests/marker-views/without-markers/en-*.png
 .cache/
 .pytest_cache/

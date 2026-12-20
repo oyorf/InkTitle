@@ -63,7 +63,7 @@ class Titles(unittest.TestCase):
         m.CONFIG = m.DATA / "rules.json"
         m.LEGACY_DATA = m.HOME / "thread-titles"
         self.s = Mock()
-        # Use project_progress preset with inline Follow Chat for UserPromptSubmit tests
+        # Use legacy preset with inline Follow Chat for UserPromptSubmit tests
         self.r = m.rules({
             "model": "",
             "effort": "",
@@ -90,7 +90,7 @@ class Titles(unittest.TestCase):
         self.s.t["name"] = self.title
         self.s.advance()
 
-    def test_initial_and_progress(self):
+    def test_initial_and_topic(self):
         self.initial()
         self.assertTrue(self.hook())
         self.assertFalse(self.prepare()["ready"])
@@ -258,7 +258,7 @@ class Titles(unittest.TestCase):
         m.save(m.CONFIG, {"enabled": False})
         self.assertFalse(self.prepare()["ready"])
         self.assertIsNone(self.s.t["name"])
-        self.assertEqual(m.stop(self.s.event("Stop"), self.s, m.rules()), {})
+        self.assertEqual(m.stop(self.s.event("Stop"), m.rules()), {})
 
     def test_stale_turn(self):
         self.hook()
@@ -268,7 +268,7 @@ class Titles(unittest.TestCase):
         self.assertFalse(self.prepare()["ready"])
 
     def test_strategies_and_smart_cleanup(self):
-        # All 6 strategies render cleanly
+        # All 5 strategies render cleanly
         fields = {
             "topic": "Token 刷新死循环", "scope": "登录", "project": "核心服务",
             "status": "进行中", "type": "修Bug", "branch": "fix/auth-loop", "date": "12-16",
@@ -286,7 +286,7 @@ class Titles(unittest.TestCase):
         r_combo = m.rules({"strategy": "custom", "template": "[{type}] {project}｜{topic} · {status}"})
         self.assertEqual(
             m.render(r_combo, {"topic": "修登录", "type": "", "project": "", "status": "WIP"}),
-            "修登录 · 进行中",
+            "修登录",
         )
         # Bilingual status/type auto detection
         r_status = m.rules({"strategy": "status", "template": "{icon} {topic}"})
@@ -295,7 +295,7 @@ class Titles(unittest.TestCase):
                                   {"topic": "重构面板", "type": "重构"}), "[Refactor] 重构面板")
 
         # Strict length & invalid checks
-        for topic, status in [("word " * 100, "进行中"), ("字" * 100, "进行中"), ("换\n行", "进行中"), ("", "进行中"), ("有效", "未知")]:
+        for topic, status in [("word " * 100, "进行中"), ("字" * 100, "进行中"), ("换\n行", "进行中"), ("", "进行中")]:
             with self.assertRaises(ValueError):
                 m.render(self.r, "前端应用", topic, status)
         for bad in ["{topic.__class__}", "{project}", "{topic:9999999}", "{unknown}"]:
@@ -322,7 +322,7 @@ class Titles(unittest.TestCase):
         self.assertNotIn("icon", m.title_schema(["topic"]))
         self.assertEqual(m.render(m.rules(dict(template="{topic}")), data), "视频脚本")
         r = m.rules(dict(template="{icon} {topic} · {status}"))
-        self.assertEqual(m.render(r, data), "🎬 视频脚本 · 已完成")
+        self.assertEqual(m.render(r, data), "🎬 视频脚本")
 
     def test_icon_inline(self):
         r = m.rules(dict(template="{icon} {topic}", model="", effort=""))
@@ -359,7 +359,7 @@ class Titles(unittest.TestCase):
             self.assertEqual(m.render(r, dict(fields, marker_key="")), plain)
 
     def test_legacy_marker_keeps_slot_and_no_duplicate(self):
-        for template, expected in [("{project}｜{topic} · {status}", "工具箱｜修复 · 待验证"),
+        for template, expected in [("{project}｜{topic} · {status}", "工具箱｜修复"),
                                    ("{topic} [{project}]", "修复 [工具箱]")]:
             r = m.rules(dict(template=template, projects={"tools": "工具箱"}))
             self.assertEqual(r["marker_mode"], "name")
@@ -421,7 +421,7 @@ class Titles(unittest.TestCase):
                          "Understand the progressive synchronization failures in the…")
         r.update(template="{scope}｜{topic} · {status}")
         result = m.render(r, {"topic": topic, "scope": "Settings", "status": "WIP"}, strict_length=False)
-        self.assertEqual(result, "Settings｜Understand the progressive… · WIP")
+        self.assertEqual(result, "Settings｜Understand the progressive synchronization failures…")
         self.assertEqual(strategies.title_length(result), 8)
         self.assertIn("English word", m.build_prompt_rules(r, ["topic"])["lengthRule"])
 
@@ -441,38 +441,292 @@ class Titles(unittest.TestCase):
         self.assertTrue((m.DATA / "rules.json").exists())
         self.assertTrue((m.DATA / "threads" / f"{self.s.tid}.json").exists())
         self.assertTrue((m.LEGACY_DATA / "rules.json").exists())  # Non-destructive
-        self.assertEqual(r["strategy"], "project_progress")
+        self.assertEqual(r["strategy"], "custom")
         self.assertEqual(r["projects"]["my-app"], "我的应用")
-        self.assertEqual(r["statuses"][2]["label"], "自定义进度")
-        self.assertEqual(r["statuses"][0]["en"], "Discussing")
+        self.assertNotIn("statuses", r)
+        self.assertEqual(r["template"], "{project}｜{topic}")
+        self.assertEqual(m.read(m.CONFIG)["statuses"][2], "自定义进度")
 
-    def test_dual_track_stop_hook(self):
-        r = m.rules({"model": "fast-model", "effort": "low", "strategy": "status", "template": "{icon} {topic}"})
-        # UserPromptSubmit emits nothing when independent model is set (Track 2)
-        self.assertEqual(m.hook(self.s.event(), self.s, r), {})
-        self.s.history = [dict(id=self.s.turn, status="completed", items=[
-            dict(type="userMessage", content=[dict(type="text", text="Fix auth loop")]),
-            dict(type="agentMessage", phase="final_answer", text="Fixed refresh token retry."),
-        ])]
-        def fake_exec(model, effort, prompt, timeout=65, **kw):
-            return {"should_update": True, "topic": "Fix auth loop", "status": "WIP", "icon": "🔑"}
-        with patch.object(m, "catalog", return_value=[dict(id="fast-model", efforts=["low"], default="low")]), \
-             patch.object(m, "read_codex_config", return_value={"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}), \
-             patch.object(m, "_exec_codex_json", side_effect=fake_exec):
-            res = m.stop(self.s.event("Stop", last_assistant_message="Done."), self.s, r)
-        self.assertEqual(res, {"ready": True, "title": "🔑 Fix auth loop"})
-        self.assertEqual(self.s.t["name"], "🔑 Fix auth loop")
+    def worker(self, r, prompt="最新消息"):
+        state = m.read(m.state_path(self.s.tid))
+        return m.early(self.s.event(prompt=prompt, ticket=state.get("ticket")), self.s, r)
 
-        # Next turn with should_update=false keeps existing title
+    def test_structured_worker_and_unchanged_topic(self):
+        r, path = self.async_job()
+        for changed in [True, False]:
+            title = "登录修复" if changed else "不应覆盖"
+            with patch.object(self.s, "infer", create=True, return_value=dict(
+                    should_update=changed, topic=title, scope="认证")) as infer:
+                self.assertEqual(bool(self.worker(r)), changed)
+                self.assertEqual(self.s.t["name"], "认证｜登录修复")
+                schema = infer.call_args.args[4]
+                self.assertEqual(set(schema["required"]), {"topic", "scope", "should_update"})
+                self.assertFalse(schema["additionalProperties"])
+                self.assertNotIn("finalAnswer", infer.call_args.args[3])
+                self.assertTrue(m.read(path)["issued"])
+            self.s.advance()
+            m.hook(self.s.event(), self.s, r)
+
+    def async_job(self):
+        r = m.rules({"model": "auto", "update_mode": "topic"})
+        m.save(m.CONFIG, r)
+        for key, value in [
+            ("STOP_WAIT", 0),
+            ("catalog", lambda server: [dict(id="test", name="Test", efforts=["low"], default="low")]),
+            ("read_codex_config", lambda server: {"is_third_party": False, "custom_models": []}),
+        ]:
+            patcher = patch.object(m, key, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.s.t["name"] = "Previous"
+        path = m.state_path(self.s.tid)
+        m.save(path, dict(candidate="Previous", issued=True, name_revision=m.name_revision([])))
+        m.hook(self.s.event(), self.s, r)
+        return r, path
+
+    def test_topic_starts_during_answer_and_stop_never_duplicates(self):
+        r, path = self.async_job()
+        self.s.history[0].update(status="inProgress", items=[])
+        self.s.history.append(dict(id=str(uuid4()), status="completed", items=[
+            dict(type="agentMessage", phase="final_answer", text="Old answer")]))
+        def generate(rules, turn_data, **kwargs):
+            self.assertEqual(turn_data["latestUserMessage"], "最新消息")
+            self.assertNotIn("finalAnswer", turn_data)
+            self.assertEqual(m.stop(self.s.event("Stop"), r), {})
+            return dict(scope="工具", topic="后台任务")
+        with patch.object(m, "generate_turn_fields", side_effect=generate) as gen:
+            self.assertTrue(self.worker(r, "最新消息")["ready"])
+            self.assertTrue(m.read(path)["issued"])
+            self.assertEqual(m.stop(self.s.event("Stop"), r), {})
+            gen.assert_called_once()
+
+    def test_empty_early_input_only_reads_current_turn(self):
+        r, path = self.async_job()
+        self.s.history.append(dict(id=str(uuid4()), status="completed", items=[
+            dict(type="userMessage", content=[dict(type="text", text="Old request")])]))
+        with patch.object(m, "generate_turn_fields", return_value=dict(scope="测试", topic="新任务")) as gen:
+            with patch.object(m.time, "monotonic", side_effect=[0, 3]):
+                self.assertEqual(self.worker(r, ""), {})
+            gen.assert_not_called()
+            self.assertNotIn("job", m.read(path))
+            self.s.history[0]["items"] = [dict(type="userMessage", content=[dict(type="text", text="新任务")])]
+            self.assertTrue(self.worker(r, "")["ready"])
+            self.assertEqual(gen.call_args.args[1]["latestUserMessage"], "新任务")
+
+    def test_no_prompt_or_preview_does_not_emit_placeholder(self):
+        r, path = self.async_job()
+        self.s.t["preview"] = ""
+        with patch.object(m, "generate_turn_fields") as gen:
+            with patch.object(m.time, "monotonic", side_effect=[0, 3]):
+                self.assertEqual(self.worker(r, ""), {})
+            self.assertEqual(m.stop(self.s.event("Stop"), r), {})
+            gen.assert_not_called()
+        self.assertEqual(self.s.t["name"], "Previous")
+
+    def test_first_title_waits_for_verified_desktop_write(self):
+        r, path = self.async_job()
+        path.unlink()
+        self.s.t["name"] = None
+        self.s.turn = EARLY_TURN
+        self.s.history = [dict(id=EARLY_TURN, startedAt=START, status="inProgress")]
+        m.hook(self.s.event(), self.s, r)
+        with patch.object(m, "generate_turn_fields", return_value=dict(scope="测试", topic="提前生成")), \
+             patch.object(m.time, "sleep", side_effect=lambda _: self.simulate_early_title()) as wait:
+            self.assertTrue(self.worker(r, "任务")["ready"])
+            wait.assert_called_once()
+        self.assertEqual(self.s.t["name"], "测试｜提前生成")
+
+    def test_first_generation_never_overwrites_manual_title(self):
+        r, path = self.async_job()
+        path.unlink()
+        self.s.t["name"] = None
+        m.hook(self.s.event(), self.s, r)
+        def manual(*args, **kw):
+            self.s.t["name"] = "Manual"
+            self.write_default(with_logs=False)
+            return dict(scope="Old", topic="Late")
+        with patch.object(m, "generate_turn_fields", side_effect=manual):
+            self.assertEqual(self.worker(r, "任务"), {})
+        self.assertEqual(self.s.t["name"], "Manual")
+        self.assertTrue(m.read(path)["locked"])
+
+    def test_new_thread_with_no_system_title_after_wait(self):
+        r, path = self.async_job()
+        path.unlink()
+        self.s.t["name"] = None
+        self.s.history[0].update(status="interrupted", completedAt=None)
+        m.hook(self.s.event(), self.s, r)
+        with patch.object(m, "SYSTEM_TITLE_WAIT", 0), \
+             patch.object(m, "generate_turn_fields", return_value=dict(scope="测试", topic="新标题")):
+            self.assertTrue(self.worker(r, "任务")["ready"])
+            self.assertEqual(self.s.t["name"], "测试｜新标题")
+
+    def test_first_only_never_restarts_in_later_turn(self):
+        r, path = self.async_job()
+        r["update_mode"] = "first"
+        m.save(m.CONFIG, r)
         self.s.advance()
-        self.s.history[0].update(status="completed", items=[])
-        self.assertEqual(m.hook(self.s.event(), self.s, r), {})
-        with patch.object(m, "catalog", return_value=[dict(id="fast-model", efforts=["low"], default="low")]), \
-             patch.object(m, "read_codex_config", return_value={"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}), \
-             patch.object(m, "_exec_codex_json", return_value={"should_update": False, "topic": "Ignore"}):
-            res2 = m.stop(self.s.event("Stop"), self.s, r)
-        self.assertEqual(res2, {})
-        self.assertEqual(self.s.t["name"], "🔑 Fix auth loop")
+        before = m.read(path)
+        with patch.object(m, "generate_turn_fields") as gen:
+            m.hook(self.s.event(), self.s, r)
+            self.assertEqual(m.stop(self.s.event("Stop"), r), {})
+            self.assertEqual(m.read(path), {k:v for k,v in before.items() if k != "ticket"})
+            gen.assert_not_called()
+
+    def test_progress_migration_is_read_only(self):
+        old = dict(strategy="project_progress", update_mode="progress", template="{topic} · {status}",
+                   custom_strategy=dict(template="[{status}] {scope}｜{topic}", update_mode="progress"),
+                   statuses=["Done"])
+        m.save(m.CONFIG, old)
+        r = m.rules()
+        self.assertEqual(m.read(m.CONFIG), old)
+        self.assertEqual(r["template"], "{topic}")
+        self.assertEqual(r["strategy"], "minimal")
+        self.assertEqual(r["update_mode"], "topic")
+        self.assertEqual(r["custom_strategy"], dict(template="{scope}｜{topic}", update_mode="topic"))
+        self.assertNotIn("statuses", r)
+        self.assertEqual(strategies.normalize_template("{{status}} {topic}"), "{{status}} {topic}")
+
+    def test_only_newest_submission_even_with_same_turn_id(self):
+        r, path = self.async_job()
+        old = self.s.event(ticket=m.read(path)["ticket"], prompt="Old")
+        pending = []
+        m.hook(self.s.event(prompt="Latest"), self.s, r, launch=pending.append)
+        with patch.object(m, "generate_turn_fields", return_value=dict(topic="Latest")) as gen:
+            self.assertFalse(m.early(old, self.s, r))
+            self.assertTrue(m.early(pending[0], self.s, r)["ready"])
+            gen.assert_called_once()
+            self.assertEqual(gen.call_args.args[1]["latestUserMessage"], "Latest")
+
+    def test_new_message_after_completed_job_in_same_turn(self):
+        r, path = self.async_job()
+        jobs = []
+        for prompt in ("茶园", "森林邮局"):
+            m.hook(self.s.event(prompt=prompt), self.s, r, launch=jobs.append)
+            self.assertEqual(len(jobs), 1)
+            with patch.object(m, "generate_turn_fields", return_value=dict(topic=prompt)):
+                self.assertTrue(m.early(jobs.pop(), self.s, r)["ready"])
+            self.assertEqual(self.s.t["name"], prompt)
+            m.hook(self.s.event(prompt=prompt), self.s, r, launch=jobs.append)
+            self.assertFalse(jobs)
+        self.assertTrue(m.read(path)["issued"])
+
+    def test_old_worker_cannot_release_new_first_title(self):
+        r, path = self.async_job()
+        path.unlink()
+        self.s.t["name"] = None
+        m.hook(self.s.event(prompt="最初"), self.s, r)
+        first = m.read(path)["ticket"]
+        m.hook(self.s.event(prompt="最终"), self.s, r)
+        second = m.read(path)["ticket"]
+        self.assertNotEqual(first, second)
+        m.stop(self.s.event("Stop"), r)
+        self.assertEqual(m.read(path.with_suffix(".ending")), second)
+
+    def test_stop_releases_first_title_without_starting_another_model(self):
+        r, path = self.async_job()
+        path.unlink()
+        self.s.t["name"] = None
+        m.hook(self.s.event(), self.s, r)
+        with patch.object(m, "generate_turn_fields", return_value=dict(topic="新任务")) as gen:
+            m.stop(self.s.event("Stop"), r)
+            gen.assert_not_called()
+            with patch.object(m.time, "sleep", side_effect=AssertionError("should be released")):
+                self.assertTrue(self.worker(r)["ready"])
+            m.stop(self.s.event("Stop"), r)
+            gen.assert_called_once()
+
+    def test_interrupted_before_early_commit(self):
+        r, path = self.async_job()
+        def interrupt(*args, **kw):
+            self.s.history[0].update(status="interrupted", completedAt=START + 1)
+            return dict(topic="Discard")
+        with patch.object(m, "generate_turn_fields", side_effect=interrupt):
+            self.assertFalse(self.worker(r, "任务")["ready"])
+        self.assertEqual(self.s.t["name"], "Previous")
+        self.assertFalse(m.read(path).get("issued"))
+
+    def test_late_stop_cannot_replace_pending_turn_even_with_stale_history(self):
+        r, path = self.async_job()
+        old = self.s.event("Stop")
+        self.s.advance()
+        m.hook(self.s.event(), self.s, r)
+        newest = m.read(path)
+        with patch.object(m, "generate_turn_fields") as generate:
+            for history in [self.s.history, self.s.history[1:]]:
+                with patch.object(self.s, "history", history):
+                    self.assertEqual(m.stop(old, r), {})
+                self.assertEqual(m.read(path), newest)
+            generate.assert_not_called()
+
+    def test_late_result_cannot_mark_newer_turn_issued(self):
+        r, path = self.async_job()
+        for changed in (True, False):
+            def advance(*args, **kw):
+                self.s.advance()
+                m.hook(self.s.event(), self.s, r)
+                return dict(should_update=changed, topic="Obsolete")
+            with patch.object(m, "generate_turn_fields", side_effect=advance):
+                self.assertEqual(self.worker(r), {})
+            self.assertEqual(m.read(path)["turn"], self.s.turn)
+            self.assertFalse(m.read(path).get("issued"))
+            self.assertEqual(self.s.t["name"], "Previous")
+
+    def test_settings_change_cancels_in_flight_request(self):
+        r, path = self.async_job()
+        for changes in (dict(enabled=False), dict(model="", effort=""), dict(style="new style")):
+            def update(*args, **kw):
+                m.save(m.CONFIG, {**r, **changes})
+                kw["check"]()
+                self.fail("worker missed settings change")
+            with patch.object(m, "generate_turn_fields", side_effect=update):
+                self.assertEqual(self.worker(r), {})
+            self.assertNotIn("job", m.read(path))
+            self.assertEqual(self.s.t["name"], "Previous")
+            m.save(m.CONFIG, r)
+            self.s.advance()
+            m.hook(self.s.event(), self.s, r)
+
+    def test_manual_title_during_async_model_cancels_and_locks(self):
+        r, path = self.async_job()
+        def manual(*args, **kw):
+            self.s.t["name"] = "Manual"
+            self.write_default(with_logs=False)
+            kw["check"]()
+            self.fail("manual edit was ignored")
+        with patch.object(m, "generate_turn_fields", side_effect=manual):
+            self.assertEqual(self.worker(r), {})
+        self.assertTrue(m.read(path)["locked"])
+        self.assertEqual(self.s.t["name"], "Manual")
+
+    def test_duplicate_and_other_thread_do_not_interfere(self):
+        r, path = self.async_job()
+        other = Mock()
+        def nested(*args, **kw):
+            self.assertEqual(self.worker(r), {})
+            m.hook(other.event(), other, r)
+            kw["check"]()
+            return dict(scope="Test", topic="Latest")
+        with patch.object(m, "generate_turn_fields", side_effect=nested) as generate:
+            self.assertTrue(self.worker(r)["ready"])
+            generate.assert_called_once()
+        self.assertTrue(m.read(path)["issued"])
+        self.assertEqual(m.read(m.state_path(other.tid))["turn"], other.turn)
+        self.assertIsNone(other.t["name"])
+
+    def test_batch_apply_wins_over_background_result(self):
+        r, path = self.async_job()
+        def batch(*args, **kw):
+            change = dict(id=self.s.tid, expected="Previous", title="Selected")
+            self.assertTrue(m.apply_batch(self.s, [change])["results"][0]["ok"])
+            return dict(scope="Test", topic="Stale")
+        with patch.object(m, "generate_turn_fields", side_effect=batch):
+            self.assertEqual(self.worker(r), {})
+        self.assertEqual(self.s.t["name"], "Selected")
+        self.assertEqual(m.read(path)["candidate"], "Selected")
+        with patch.object(m, "generate_turn_fields") as generate:
+            self.assertEqual(self.worker(r), {})
+            generate.assert_not_called()
 
     def test_auto_picks_terra_and_third_party_falls_back_to_inline(self):
         official_cfg = {"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}
@@ -503,28 +757,21 @@ class Titles(unittest.TestCase):
         self.assertIn("hookSpecificOutput", out)
         # Stop hook exits cleanly when auto resolves to Follow Chat on third-party
         with patch.object(m, "catalog", return_value=models):
-            self.assertEqual(m.stop(self.s.event("Stop"), self.s, r_auto), {})
+            self.assertEqual(m.stop(self.s.event("Stop"), r_auto), {})
 
-    def test_stop_hook_failure_never_locks_thread(self):
-        r = m.rules({"model": "gpt-6.1-terra", "effort": "low"})
-        self.s.history = [dict(id=self.s.turn, status="completed", items=[])]
-        with patch.object(m, "catalog", return_value=[dict(id="gpt-6.1-terra", efforts=["low"], default="low")]), \
-             patch.object(m, "read_codex_config", return_value={"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}), \
-             patch.object(m, "_exec_codex_json", side_effect=TimeoutError("timeout")):
+    def test_worker_failure_never_locks_thread(self):
+        r, path = self.async_job()
+        with patch.object(m, "generate_turn_fields", side_effect=TimeoutError("timeout")):
             with self.assertRaises(TimeoutError):
-                m.stop(self.s.event("Stop"), self.s, r)
-        state = m.read(m.state_path(self.s.tid))
+                self.worker(r)
+        state = m.read(path)
         self.assertFalse(state.get("locked"))
         self.assertFalse(state.get("issued"))
-
-        # Next turn still recovers and succeeds
+        self.assertTrue(state.get("attempted"))
         self.s.advance()
-        self.s.history[0].update(status="completed", items=[])
-        with patch.object(m, "catalog", return_value=[dict(id="gpt-6.1-terra", efforts=["low"], default="low")]), \
-             patch.object(m, "read_codex_config", return_value={"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}), \
-             patch.object(m, "_exec_codex_json", return_value={"should_update": True, "topic": "恢复成功", "scope": "钩子"}):
-            res = m.stop(self.s.event("Stop"), self.s, r)
-        self.assertEqual(res, {"ready": True, "title": "钩子｜恢复成功"})
+        m.hook(self.s.event(), self.s, r)
+        with patch.object(m, "generate_turn_fields", return_value=dict(scope="钩子", topic="恢复成功")):
+            self.assertEqual(self.worker(r), {"ready": True, "title": "钩子｜恢复成功"})
 
     def test_scan_projects_threads_suggest_and_apply_batch(self):
         t1 = dict(id=self.s.tid, originator="Codex Desktop", source="vscode", threadSource="user",
@@ -559,7 +806,7 @@ class Titles(unittest.TestCase):
             reader.thread.side_effect = self.s.thread
             reader.turns.side_effect = self.s.turns
             sug = m.suggest_batch(self.r, scanned, "fast-model")
-        self.assertEqual(sug["suggestions"][0]["suggested"], "工具箱｜重构面板 · 已完成")
+        self.assertEqual(sug["suggestions"][0]["suggested"], "工具箱｜重构面板")
 
         applied = m.apply_batch(self.s, [{"id": self.s.tid, "expected": "Old name", "title": "工具｜重构面板 · 已完成"}])
         self.assertTrue(applied["results"][0]["ok"])
@@ -725,7 +972,7 @@ class Titles(unittest.TestCase):
              patch.object(m, "catalog", return_value=[dict(id="test-model", efforts=["low"], default="low")]), \
              patch.object(m, "read_codex_config", return_value={"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}), \
              patch.object(m.subprocess, "Popen", side_effect=fake_popen):
-            self.assertEqual(m.generate(r, "前端应用", "调整布局", "待验证"), "前端应用｜设置面板重排 · 待验证")
+            self.assertEqual(m.generate(r, "前端应用", "调整布局", "待验证"), "前端应用｜设置面板重排")
 
     def write_default(self, timestamp=DEFAULT_STAMP, with_logs=True):
         self.stamp = timestamp
@@ -740,8 +987,8 @@ class Titles(unittest.TestCase):
         self.s.t["name"] = "默认系统标题"
         self.write_default(timestamp, with_logs)
 
-    def test_early_default_progress_and_first_only(self):
-        for mode in ("progress", "first"):
+    def test_early_default_topic_and_first_only(self):
+        for mode in ("topic", "first"):
             self.s = Mock()
             m.DESKTOP_LOGS = m.HOME / mode
             self.r["update_mode"] = mode
@@ -750,7 +997,7 @@ class Titles(unittest.TestCase):
             self.assertTrue(self.prepare()["ready"])
             self.s.t["name"] = self.title
             self.s.advance()
-            self.assertEqual(bool(self.hook()), mode == "progress")
+            self.assertEqual(bool(self.hook()), mode == "topic")
 
     def test_early_double_rename(self):
         self.simulate_early_title()

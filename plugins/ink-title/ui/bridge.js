@@ -3,7 +3,7 @@
 const settingsBridge = (() => {
   const preview = document.documentElement.dataset.preview === 'true';
   const pending = new Map();
-  let seq = 0, ready;
+  let seq = 0, ready, canMessage = false;
   const TOOL_MAP = {
     load: 'ink_panel_load',
     toggle: 'ink_panel_toggle',
@@ -13,6 +13,10 @@ const settingsBridge = (() => {
     projects: 'ink_panel_projects',
     scan: 'ink_panel_scan',
     locked: 'ink_panel_locked',
+    sidebar: 'ink_panel_sidebar',
+    startSync: 'ink_panel_start_sync',
+    syncStatus: 'ink_panel_sync_status',
+    retryWrites: 'ink_panel_retry',
     unlock: 'ink_panel_unlock',
     suggest: 'ink_panel_suggest',
     apply: 'ink_panel_apply',
@@ -58,10 +62,11 @@ const settingsBridge = (() => {
       protocolVersion: '2026-01-26',
     });
     send({method: 'ui/notifications/initialized', params: {}});
+    canMessage = !!info.hostCapabilities?.message;
     if (info.hostContext?.theme) document.documentElement.dataset.theme = info.hostContext.theme;
     if (info.hostContext?.displayMode === 'inline') send({method: 'ui/notifications/size-changed', params: {height: 740}});
   }
-  return async function api(action, body = {}) {
+  async function api(action, body = {}) {
     const name = TOOL_MAP[action];
     if (!name) throw Error('Unknown panel action: ' + action);
     const args = action === 'sample'
@@ -90,5 +95,11 @@ const settingsBridge = (() => {
     if (response?.isError) throw Error(response.content?.[0]?.text || '请刷新后重试 / Action failed');
     if (!response?.structuredContent) throw Error('未读到设置，请重新打开面板 / Empty response');
     return response.structuredContent;
+  }
+  api.sendSync = async message => {
+    if (preview || !canMessage) return false;
+    const result = await rpc('ui/message', {role:'user', content:[{type:'text', text:message}]}, 30000);
+    return !result?.isError;
   };
+  return api;
 })();

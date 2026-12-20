@@ -89,8 +89,10 @@ class WindowsRuntime(unittest.TestCase):
                 self.assertEqual([config["command"], *config["args"]],
                                  [*launcher.split(), "-I", "-B", "-X", "utf8", "${PLUGIN_ROOT}/panel.py"])
                 hooks = titles.read(plugin / "hooks/hooks.json")["hooks"]
-                for event, action in [("Stop", "stop"), ("UserPromptSubmit", "hook")]:
-                    hook = hooks[event][0]["hooks"][0]
+                for event, index, action in [("Stop", 0, "stop"), ("UserPromptSubmit", 0, "hook")]:
+                    hook = hooks[event][0]["hooks"][index]
+                    self.assertFalse(hook.get("async"))
+                    self.assertEqual(len(hooks[event][0]["hooks"]), 1)
                     self.assertTrue(hook["command"].startswith("/usr/bin/python3 "))
                     self.assertTrue(hook["commandWindows"].startswith(launcher + " -I "))
                     self.assertTrue(hook["commandWindows"].endswith('/titles.py" ' + action))
