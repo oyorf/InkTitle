@@ -18,6 +18,7 @@ import sidebar
 VERSION = titles.VERSION
 URI = "ui://ink-title/settings-" + VERSION + "-native.html"
 LEGACY_URIS = (
+    "ui://ink-title/settings-1.3.1-native.html",
     "ui://ink-title/settings-1.3.0-native.html",
     "ui://ink-title/settings-1.2.9-native.html",
     "ui://ink-title/settings-1.2.8-native.html",
@@ -167,7 +168,7 @@ _sync_tool["annotations"]["idempotentHint"] = False
 TOOLS.append(_sync_tool)
 
 
-def native_settings(snapshot):
+def native_settings(snapshot, model_label=None):
     r = snapshot["rules"]
     models = {MODEL_AUTO_LABEL: MODEL_AUTO, MODEL_DEFAULT: ""}
     for model in snapshot["models"]:
@@ -175,12 +176,15 @@ def native_settings(snapshot):
     if r["model"] not in models.values():
         models[r["model"]] = r["model"]
     effort_map = {**EFFORTS}
+    selected = models.get(model_label, r["model"]) if isinstance(model_label, str) else r["model"]
+    effective = snapshot["providerInfo"]["autoResolvedModel"] if selected == MODEL_AUTO else selected
     for model in snapshot["models"]:
-        for e in model["efforts"]:
-            if e not in effort_map.values():
-                effort_map[e] = e
-    if r["effort"] not in effort_map.values():
-        effort_map[r["effort"]] = r["effort"]
+        if model["id"] == effective:
+            for e in model["efforts"]:
+                if e not in effort_map.values():
+                    effort_map["关闭 / Off" if e == "none" else e] = e
+    if selected == r["model"] and r["effort"] not in effort_map.values():
+        effort_map["关闭 / Off" if r["effort"] == "none" else r["effort"]] = r["effort"]
     choices = {
         "title_lang": LANG_CHOICES,
         "strategy": {label: key for label, key in STRAT_CHOICES.items()
@@ -251,7 +255,7 @@ def update_fields(changes):
             set_enabled(changes["enabled"], snap["revision"])
             snap["rules"]["enabled"] = changes["enabled"]
             return {"values": native_settings(snap)[0]["values"]}
-        _, choices = native_settings(snap)
+        _, choices = native_settings(snap, changes.get("model"))
         r = dict(snap["rules"])
         for key, value in changes.items():
             if key == "strategy" and value == "按状态推进 / By Status":
@@ -278,7 +282,7 @@ def update_fields(changes):
                 r["effort"] = snap.get("providerInfo", {}).get("autoResolvedEffort") or ""
             else:
                 m = next((item for item in snap.get("models", []) if item["id"] == r["model"]), None)
-                r["effort"] = "low" if (m and not m.get("custom") and "low" in m.get("efforts", [])) else ""
+                r["effort"] = m.get("namingEffort", "") if m else ""
         if not r["model"] and r["effort"]:
             raise ValueError("跟随当前会话时，推理强度请选默认 / Reset effort when following chat")
         snap.update(titles.settings({"action": "save", "rules": r, "revision": snap["revision"]}))

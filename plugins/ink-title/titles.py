@@ -30,6 +30,7 @@ PLUGIN_ID = "ink-title@ink-title"
 STOP_WAIT = 1.4
 POLL_SECONDS = 0.04
 SYSTEM_TITLE_WAIT = 35.0
+TERRA_MODEL = "gpt-6.1-terra"
 
 
 def dump(obj):
@@ -112,6 +113,9 @@ def rules(overrides=None, *, strict_keys=None):
         raise ValueError("未知的标题配置项")
     filtered = {k: v for k, v in overrides.items() if k in base}
     r = {**base, **filtered}
+    # The bundled effort is for Auto. Never leak it into a partial custom profile.
+    if "effort" not in filtered and r["model"] not in ("auto", TERRA_MODEL):
+        r["effort"] = "low" if r["model"] else ""
     r["template"] = strategies.normalize_template(r["template"])
     # Migrate old presets, including a saved inactive custom format, in memory only.
     if r["update_mode"] == "progress":
@@ -1287,6 +1291,12 @@ def suggest_batch(r, items, model="", effort=""):
         models = catalog(server)
         codex_cfg = read_codex_config(server)
         all_models = merge_models(models, codex_cfg)
+        # The organizer picks a model but has no separate effort selector.
+        if model == TERRA_MODEL and not effort:
+            target = next((m for m in all_models if m["id"] == model), None)
+            if target and is_terra(target, codex_cfg):
+                configured, strength, _ = resolve_effective_model(r, all_models, codex_cfg)
+                chosen_effort = strength if configured == model else target["namingEffort"]
         eff_model, eff_effort, is_custom = resolve_effective_model(
             {**r, "model": chosen_model, "effort": chosen_effort}, all_models, codex_cfg,
         )
@@ -1458,8 +1468,28 @@ def read_codex_config(server):
     }
 
 
+def is_terra(model, codex_cfg):
+    return (model["id"] == TERRA_MODEL and not model.get("custom")
+            and not codex_cfg.get("is_third_party"))
+
+
+def effort_options(model, codex_cfg):
+    # Codex can omit "none" from model/list even though Terra accepts it on turn/start.
+    efforts = model["efforts"]
+    if is_terra(model, codex_cfg) and "none" not in efforts:
+        return ["none", *efforts]
+    return efforts
+
+
+def naming_effort(model, codex_cfg):
+    if is_terra(model, codex_cfg):
+        return "none"
+    return "low" if "low" in model["efforts"] else ""
+
+
 def merge_models(models, codex_cfg):
-    merged = list(models)
+    merged = [dict(m, efforts=effort_options(m, codex_cfg),
+                   namingEffort=naming_effort(m, codex_cfg)) for m in models]
     known = {m["id"] for m in merged}
     for cm in codex_cfg.get("custom_models", []):
         if cm["id"] not in known:
@@ -1485,7 +1515,7 @@ def pick_auto_model(models, codex_cfg):
         chosen = next((m for m in candidates if pred(m)), None)
         if chosen:
             break
-    eff = "low" if "low" in chosen["efforts"] else (chosen.get("default") or "")
+    eff = naming_effort(chosen, codex_cfg) or chosen.get("default") or ""
     return chosen["id"], chosen["name"], eff, False
 
 
@@ -1498,7 +1528,8 @@ def resolve_effective_model(r, models, codex_cfg):
         if not mid:
             return "", "", False
         m = next((item for item in models if item["id"] == mid), None)
-        if r["effort"] and m and r["effort"] in m["efforts"]:
+        # Empty means model default, while "none" explicitly turns reasoning off.
+        if not r["effort"] or (m and r["effort"] in effort_options(m, codex_cfg)):
             return mid, r["effort"], False
         return mid, auto_eff, False
     m = next((item for item in models if item["id"] == raw), None)
@@ -1513,7 +1544,7 @@ def check_model(r, models, codex_cfg=None):
     if m:
         if m.get("custom"):
             return
-        if r["effort"] and r["effort"] not in m["efforts"]:
+        if r["effort"] and r["effort"] not in effort_options(m, codex_cfg or {}):
             raise ValueError("模型或推理强度当前不可用，请重新选择")
         return
     if codex_cfg and codex_cfg.get("is_third_party"):
@@ -1604,6 +1635,9 @@ def settings(request):
                 codex_cfg = read_codex_config(server)
                 models = merge_models(catalog(server), codex_cfg)
                 auto_id, auto_name, auto_eff, is_tp = pick_auto_model(models, codex_cfg)
+                defaults["effort"] = auto_eff
+                if current["model"] == "auto" and current["effort"] == "none":
+                    current["effort"] = resolve_effective_model(current, models, codex_cfg)[1]
                 provider_info = {
                     "isThirdParty": is_tp,
                     "provider": codex_cfg["provider"] or codex_cfg["oss_provider"],

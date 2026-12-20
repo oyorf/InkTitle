@@ -590,6 +590,13 @@ function effectiveModelId() {
   return val;
 }
 
+function namingEffort(model) {
+  if (model === 'auto') return state.providerInfo?.autoResolvedEffort ?? '';
+  const m = state.models.find(x => x.id === model);
+  if (!m || m.custom) return '';
+  return m.namingEffort ?? (m.efforts.includes('low') ? 'low' : '');
+}
+
 function effort(selected = '') {
   const d = dict();
   const effId = effectiveModelId();
@@ -599,7 +606,7 @@ function effort(selected = '') {
   const opts = [['', isCustom ? d.generalSec.effortProvider : (separate ? d.generalSec.effortDefault : d.generalSec.effortFollow)]];
   if (m && !m.custom) opts.push(...m.efforts.map(e => [e, d.efforts[e] || e]));
   else if (isCustom) opts.push(...['low', 'medium', 'high'].map(e => [e, d.efforts[e] || e]));
-  if (selected && !opts.some(o => o[0] === selected)) opts.push([selected, selected]);
+  if (selected && !opts.some(o => o[0] === selected)) opts.push([selected, d.efforts[selected] || selected]);
   options($('effort'), opts, selected);
   $('effort').disabled = !separate;
   $('effortRow').hidden = !separate;
@@ -1382,15 +1389,7 @@ $('previewLangBtn').onclick = () => {
   change();
 };
 $('model').onchange = () => {
-  const val = $('model').value;
-  let nextEffort = '';
-  if (val === 'auto') {
-    nextEffort = state?.providerInfo?.isThirdParty ? '' : (state?.providerInfo?.autoResolvedEffort || 'low');
-  } else if (val) {
-    const m = state.models.find(x => x.id === val);
-    if (m && !m.custom && m.efforts.includes('low')) nextEffort = 'low';
-  }
-  effort(nextEffort);
+  effort(namingEffort($('model').value));
   change();
 };
 $('toggleCustom').onclick = () => { $('custom').hidden = !$('custom').hidden; if (!$('custom').hidden) $('template').focus(); };
@@ -1452,6 +1451,7 @@ $('applyImportBtn').onclick = () => {
       throw Error(uiLang === 'zh' ? '自定义策略格式无效' : 'Invalid custom strategy');
     }
     const merged = {...state.defaults, ...parsed};
+    if (!Object.hasOwn(parsed, 'effort')) merged.effort = namingEffort(merged.model);
     if (!parsed.strategy) merged.strategy = detectStrategyFromTemplate(merged.template);
     if (!Object.hasOwn(parsed, 'marker_mode')) delete merged.marker_mode;
     fill(merged, true);

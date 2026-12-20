@@ -279,10 +279,13 @@ for line in sys.stdin:
     method, params = req["method"], req.get("params", {})
     if method == "thread/start":
         assert params["ephemeral"] and params["isolatedDynamicTools"] and not params["environments"]
+        model = params["model"]
         send(id=req["id"],result=dict(thread=dict(id="private")))
     elif method == "turn/start":
         assert params["outputSchema"]["additionalProperties"] is False
         assert params["threadId"] == "private" and params["summary"] == "none"
+        if model == "gpt-6.1-terra":
+            assert params["effort"] == "none"
         record("calls")
         send(id=req["id"],result=dict(turn=dict(id="naming")))
         timer = threading.Timer(float(os.environ["INK_TEST_DELAY"]), complete)

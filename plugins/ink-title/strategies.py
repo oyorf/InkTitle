@@ -400,7 +400,7 @@ def default_rules():
         "max_length": 36,
         "update_mode": "topic",
         "model": "auto",
-        "effort": "low",
+        "effort": "none",
         "types": copy.deepcopy(DEFAULT_TYPES),
         "content_icons": [],
         "marker_mode": "off",

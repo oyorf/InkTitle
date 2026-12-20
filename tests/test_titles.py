@@ -736,7 +736,10 @@ class Titles(unittest.TestCase):
             {"id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "efforts": ["low", "high"], "default": "low", "isDefault": False},
         ]
         mid, name, eff, is_tp = m.pick_auto_model(models, official_cfg)
-        self.assertEqual((mid, eff, is_tp), ("gpt-6.1-terra", "low", False))
+        self.assertEqual((mid, eff, is_tp), ("gpt-6.1-terra", "none", False))
+        self.assertEqual(m.resolve_effective_model(m.rules({}), models[:-1], official_cfg),
+                         ("gpt-6.2-sol", "low", False))
+        self.assertEqual(m.rules({"model": "gpt-6.2-sol"})["effort"], "low")
 
         # Third-party config/read detection -> auto resolves to Follow Chat (Track 1 inline)
         def tp_call(method, **kw):
@@ -751,13 +754,55 @@ class Titles(unittest.TestCase):
 
         r_auto = m.rules()
         self.assertEqual(r_auto["model"], "auto")
-        self.assertEqual(r_auto["effort"], "low")
+        self.assertEqual(r_auto["effort"], "none")
+        self.assertEqual(m.resolve_effective_model(r_auto, models, cfg), ("", "", False))
+        self.assertNotIn("none", m.merge_models(models, cfg)[2]["efforts"])
         # Track 1 inline activates automatically on third-party under model="auto"
         out = m.hook(self.s.event(), self.s, r_auto)
         self.assertIn("hookSpecificOutput", out)
         # Stop hook exits cleanly when auto resolves to Follow Chat on third-party
         with patch.object(m, "catalog", return_value=models):
             self.assertEqual(m.stop(self.s.event("Stop"), r_auto), {})
+
+    def test_terra_effort_raw_and_merged_catalog(self):
+        terra = dict(id="gpt-6.1-terra", name="Terra", efforts=["low", "high"], default="high")
+        merged = m.merge_models([terra], {})
+        self.assertEqual(merged[0]["efforts"], ["none", "low", "high"])
+        self.assertEqual(m.merge_models(merged, {})[0]["efforts"], merged[0]["efforts"])
+        self.assertEqual(terra["efforts"], ["low", "high"])
+        for catalog in ([terra], merged):
+            for model in ("auto", terra["id"]):
+                for effort in ("none", "", "low", "high"):
+                    r = m.rules(dict(model=model, effort=effort))
+                    m.check_model(r, catalog)
+                    self.assertEqual(m.resolve_effective_model(r, catalog, {}), (terra["id"], effort, False))
+        with self.assertRaisesRegex(ValueError, "推理强度"):
+            m.check_model(m.rules(dict(model="other", effort="none")), [dict(terra, id="other")])
+
+    def test_async_terra_worker_explicitly_sends_none(self):
+        r, _ = self.async_job()
+        terra = dict(id="gpt-6.1-terra", name="Terra", efforts=["low", "high"], default="high")
+        with patch.object(m, "catalog", return_value=[terra]), \
+                patch.object(self.s, "infer", create=True, return_value=dict(
+                    should_update=True, topic="登录修复", scope="认证")) as infer:
+            self.worker(r)
+            self.assertEqual(infer.call_args.args[:2], (terra["id"], "none"))
+            self.assertEqual(self.s.t["name"], "认证｜登录修复")
+
+    def test_terra_sample_and_organizer_use_selected_effort(self):
+        terra = dict(id="gpt-6.1-terra", name="Terra", efforts=["low"], default="low")
+        payload = dict(id=self.s.tid, topic="面板调整")
+        with patch.object(m, "Server"), patch.object(m, "catalog", return_value=[terra]), \
+                patch.object(m, "read_codex_config", return_value={"is_third_party": False}), \
+                patch.object(m, "_exec_codex_json") as run:
+            for effort in ("none", "low", ""):
+                r = m.rules(dict(template="{topic}", effort=effort))
+                run.return_value = payload
+                m.generate(r, {"topic": "调整面板"})
+                self.assertEqual(run.call_args.args[:2], (terra["id"], effort))
+                run.return_value = [payload]
+                m.suggest_batch(r, [{"id": self.s.tid}], terra["id"])
+                self.assertEqual(run.call_args.args[:2], (terra["id"], effort))
 
     def test_worker_failure_never_locks_thread(self):
         r, path = self.async_job()

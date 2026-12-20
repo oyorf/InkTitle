@@ -109,6 +109,10 @@ function request(method, params = {}) {
       }
       if (args.name === 'ink_panel_load') {
         const result = request('tools/call', args);
+        result.structuredContent.defaults.effort = 'none';
+        if (!fs.existsSync(path.join(temp, 'ink-title', 'rules.json'))) {
+          result.structuredContent.rules.effort = 'none';
+        }
         Object.assign(result.structuredContent, {
           trust: hookTrust,
           hooks: [
@@ -119,11 +123,12 @@ function request(method, params = {}) {
           providerInfo: {
             isThirdParty: false,
             provider: '',
-            autoResolvedModel: 'demo-fast',
-            autoResolvedName: 'Demo Fast',
-            autoResolvedEffort: 'low',
+            autoResolvedModel: 'gpt-6.1-terra',
+            autoResolvedName: 'GPT-6.1 Terra',
+            autoResolvedEffort: 'none',
           },
           models: [
+            { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: ['none', 'low', 'high'], default: 'low', namingEffort: 'none' },
             { id: 'demo-fast', name: 'Demo Fast', efforts: ['low', 'high'], default: 'low' },
           ],
         });
@@ -362,10 +367,18 @@ function request(method, params = {}) {
     await click('[data-slot="branch"]');
     assert((await field('#sidebarList .sb-item').nth(1).innerText()).includes('feat/dark-ui'));
 
-    // Switch to General tab: default 'auto' resolves to Demo Fast with low effort & sample button visible
+    // Auto and explicit Terra both default to Off. Model default remains a separate option.
     await field('#tab-strategy').press('ArrowRight');
     assert.equal(await field('#tab-general').getAttribute('aria-selected'), 'true');
     assert(await field('#effortRow').isVisible());
+    assert.equal(await field('#effort').inputValue(), 'none');
+    assert.equal(await field('#effort option[value="none"]').textContent(), '关闭');
+    assert.equal(await field('#effort option[value=""]').textContent(), '模型默认');
+    for (const value of ['low', 'none']) {
+      await field('#effort').selectOption(value);
+      await savePanel();
+      assert.equal(readConfig().effort, value);
+    }
     assert(await field('#sample').isVisible());
     assert.equal(await field('#scope, #strategyHint, #modelhint, #efforthint, #sampleHint, #lengthHint, [data-i18n="strategySec.builderHint"]').count(), 0);
     assert.equal(await field('select').count(), 6);
@@ -416,6 +429,9 @@ function request(method, params = {}) {
     assert(await field('#sampleBanner').isHidden());
     await field('#model').selectOption('demo-fast');
     assert.equal(await field('#effort').inputValue(), 'low');
+    assert.equal(await field('#effort option[value="none"]').count(), 0);
+    await field('#model').selectOption('gpt-6.1-terra');
+    assert.equal(await field('#effort').inputValue(), 'none');
     await field('#model').selectOption('');
 
     // Marker choices remain independent of the strategy. Test with two same-name folders.
@@ -784,6 +800,9 @@ function request(method, params = {}) {
     await click('#langToggle');
     assert.equal(await field('#tab-strategy').innerText(), 'Strategy');
     assert.equal(await field('#tab-organize').innerText(), 'Organize');
+    await field('#model').selectOption('auto');
+    assert.equal(await field('#effort option:checked').textContent(), 'Off');
+    await field('#model').selectOption(saved.model);
     await click('#tab-projects');
     await page.setViewportSize({width: 320, height: 680});
     await field('#scroll').evaluate(e => e.scrollTop = 0);

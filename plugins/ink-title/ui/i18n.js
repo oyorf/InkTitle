@@ -25,7 +25,7 @@ window.INK_I18N = {
       missing: ['未检测到', '未检测到 InkTitle 钩子，请确认插件已安装并启用。'],
     },
     efforts: {
-      minimal: '最小', low: '低', medium: '中', high: '高',
+      none: '关闭', minimal: '最小', low: '低', medium: '中', high: '高',
       xhigh: '很高', max: '最大', ultra: '超高', persistent: '持续',
     },
     strategySec: {
@@ -190,7 +190,7 @@ window.INK_I18N = {
       missing: ['Missing', 'No InkTitle hooks found. Check that the plugin is installed and enabled.'],
     },
     efforts: {
-      minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High',
+      none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High',
       xhigh: 'XHigh', max: 'Max', ultra: 'Ultra', persistent: 'Persistent',
     },
     strategySec: {

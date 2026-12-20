@@ -53,6 +53,33 @@ class Settings(unittest.TestCase):
         self.call("settings.update", set={"model": panel.MODEL_DEFAULT})
         self.assertEqual(titles.rules()["effort"], "")
 
+    def test_terra_off_available_selected_and_saved(self):
+        models = [dict(id="gpt-6.1-terra", name="Terra", efforts=["low", "high"], default="low"),
+                  dict(id="demo", name="Demo", efforts=["low"], default="low")]
+        with patch.object(titles, "catalog", return_value=models):
+            state = self.call("ink_panel_load")
+            self.assertEqual(state["rules"]["effort"], "none")
+            self.assertEqual(state["defaults"]["effort"], "none")
+            self.assertEqual(state["models"][0]["efforts"], ["none", "low", "high"])
+            self.assertEqual(self.call("settings.read")["values"]["effort"], "关闭 / Off")
+            for label, expected in (("低 / Low", "low"), ("默认 / Default", ""), ("关闭 / Off", "none")):
+                self.call("settings.update", set={"effort": label})
+                self.assertEqual(self.call("ink_panel_load")["rules"]["effort"], expected)
+                self.assertEqual(self.call("settings.read")["values"]["effort"], label)
+            self.call("settings.update", set={"model": "Demo"})
+            detail = self.call("settings.read")
+            self.assertEqual(detail["values"]["effort"], "低 / Low")
+            self.assertNotIn("关闭 / Off", detail["schema"]["properties"]["effort"]["enum"])
+            self.call("settings.update", set={"model": panel.MODEL_AUTO_LABEL, "effort": "关闭 / Off"})
+            self.assertEqual(titles.rules()["effort"], "none")
+            self.call("settings.update", set={"model": "Demo"})
+            self.call("settings.update", set={"model": "Terra"})
+            self.assertEqual(self.call("settings.read")["values"]["effort"], "关闭 / Off")
+            self.call("settings.update", set={"effort": "高 / High"})
+            self.assertEqual(titles.rules()["effort"], "high")
+            self.call("settings.update", set={"effort": "关闭 / Off"})
+            self.assertEqual(titles.rules()["effort"], "none")
+
     def test_legacy_icons_survive_preset_switch(self):
         r = titles.rules(dict(template="{content_icon} {scope}｜{topic}"))
         self.assertEqual(r["template"], "{icon} {scope}｜{topic}")
