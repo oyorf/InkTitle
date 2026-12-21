@@ -1,5 +1,6 @@
 """Naming strategies, template slots, bilingual vocabularies, and smart rendering for InkTitle."""
 import copy
+from itertools import combinations
 import re
 import string
 import unicodedata
@@ -325,18 +326,112 @@ def title_text(value):
     return value
 
 
+def model_text(value):
+    """Treat blank or unusable model text as missing, including emoji-only fields."""
+    try:
+        return clean_optional(title_text(value)).strip(" ｜|")
+    except ValueError:
+        return ""
+
+
+def subject_defaults(topic, lang):
+    # These only supply empty slots. Never replace a valid model choice.
+    for pattern, icon, zh, en in (
+        (r"\d\s*[-+*/×÷]\s*\d|算术|arithmetic", "🔢", "算术", "Math"),
+        (r"心情|情绪|mood|how (are you|do you feel)", "💬", "闲聊", "Chat"),
+        (r"你好|问候|打招呼|\b(hello|hi|greetings?)\b", "👋", "闲聊", "Chat"),
+        (r"测试|\btest(ing)?\b", "🧪", "对话", "Chat"),
+        (r"登录|验证码|login|sign in", "🔑", "登录", "Login"),
+        (r"视频|video", "🎬", "视频", "Video"),
+    ):
+        if re.search(pattern, topic, re.I):
+            return icon, en if lang == "en" else zh
+    return "💬", "Chat" if lang == "en" else "对话"
+
+
+def _format_slots(template, cur_values, prefix=""):
+    parts = []
+    icon_used = False
+    for literal, key, _, _ in string.Formatter().parse(template):
+        if literal:
+            parts.append(literal)
+        if key is not None:
+            v = cur_values.get(key, "")
+            if key == "icon":
+                v = "" if icon_used else v
+                icon_used = True
+            parts.append(v or "\x00")
+    body = collapse_empty_slots("".join(parts))
+    return body if not prefix or body.startswith(prefix) else prefix + body
+
+
+def incomplete_fields(r, title, marker_key):
+    """Recognize older collapsed layouts, preferring a complete match over repairs."""
+    template = normalize_template(r["template"])
+    used = template_fields(template)
+    optional = [key for key in ("icon", "scope", "type", "branch") if key in used]
+    if not set(optional).intersection(("icon", "scope", "type")):
+        return None
+    # Match only templates with distinct fields and unambiguous separators.
+    # Never interpret template literals or title text as regular expressions.
+    if len(title) > 512 or len(set(used)) != len(used):
+        return None
+    marker = marker_text(r, {"marker_key": marker_key}, "project" in used)
+    original = title
+    if marker and "project" not in used:
+        for sep in ("｜", " | "):
+            if title.startswith(marker + sep):
+                title = title[len(marker + sep):]
+                break
+    tokens = {k: chr(0x2460 + i) for i, k in enumerate(SLOTS)}
+    if any(token in template for token in tokens.values()):
+        return None
+    patterns = dict(icon=_PICTOGRAPH.pattern, scope=r".+?", topic=r".+?",
+                    branch=r"\S{1,24}", date=r"\d{2}-\d{2}", project=re.escape(marker),
+                    type="|".join(re.escape(t[k]) for t in r["types"] if t["enabled"] for k in ("label", "en")))
+    groups = {token: f"(?P<{key}>{patterns[key]})" for key, token in tokens.items()}
+    for n in range(len(optional) + 1):
+        for missing in combinations(optional, n):
+            slots = {k: v for k, v in tokens.items() if k not in missing and (k != "project" or marker)}
+            layout = _format_slots(template, slots)
+            if tokens["scope"] + tokens["topic"] in layout or tokens["topic"] + tokens["scope"] in layout:
+                return None
+            pattern = "".join(groups.get(c, re.escape(c)) for c in layout)
+            if original != title and not missing:
+                # A marker identical to the scope was already deduplicated.
+                complete = re.fullmatch(pattern, original)
+                if complete and complete.groupdict().get("scope") == marker:
+                    return None
+            match = re.fullmatch(pattern, title)
+            if not match:
+                continue
+            values = match.groupdict()
+            if any(_EMBEDDED_ICON.search(values.get(k, "")) for k in ("scope", "topic")):
+                continue
+            if "icon" in values and not title_icon(values["icon"]):
+                values["icon"] = ""
+            elif not set(missing) - {"branch"}:
+                return None
+            return dict(values, marker_key=marker_key)
+    return None
+
+
 def render(r, fields, *, strict_length=True):
     template = normalize_template(r["template"])
     used = template_fields(template)
-    topic = clean(title_text(fields.get("topic", "")))
+    if strict_length:
+        topic = clean(title_text(fields.get("topic", "")))
+    else:
+        topic = model_text(fields.get("topic")) or model_text(fields.get("fallback_topic"))
+        if not topic:
+            topic = "Conversation" if r["title_lang"] == "en" else "对话"
     lang = detect_lang(r, topic)
-    enabled_types = [i for i in r["types"] if i.get("enabled", True)]
-
-    matched_type = match_vocab(fields.get("type", ""), r["types"])
-    if "type" in used and not matched_type and fields.get("type", "").strip():
-        if strict_length:
+    icon, scope = subject_defaults(topic, lang)
+    matched_type = match_vocab(fields.get("type"), r["types"])
+    if "type" in used and not matched_type:
+        if strict_length and fields.get("type"):
             raise ValueError("任务类型不在配置的选项中")
-        matched_type = enabled_types[0]
+        matched_type = next(i for i in r["types"] if i.get("enabled", True))
 
     # Legacy templates keep their original marker position and punctuation.
     legacy = "project" in used
@@ -347,45 +442,42 @@ def render(r, fields, *, strict_length=True):
         prefix = marker + sep
     values = {
         "topic": topic,
-        "scope": clean_optional(title_text(fields.get("scope", ""))),
+        "scope": (model_text(fields.get("scope")) or scope) if "scope" in used else "",
         "project": marker if legacy else "",
         "type": pick_label(matched_type, lang) if matched_type else "",
-        "icon": title_icon(fields.get("icon")) if "icon" in used else "",
+        "icon": (title_icon(fields.get("icon")) or icon) if "icon" in used else "",
         "branch": clean_optional(fields.get("branch", "")),
         "date": clean_optional(fields.get("date", "")),
     }
 
     if marker and marker == values["scope"]:
-        values["scope"] = ""
+        if legacy:
+            values["project"] = ""
+        else:
+            prefix = ""
 
-    def format_once(cur_values):
-        parts = []
-        icon_used = False
-        for literal, key, _, _ in string.Formatter().parse(template):
-            if literal:
-                parts.append(literal)
-            if key is not None:
-                v = cur_values.get(key, "")
-                if key == "icon":
-                    v = "" if icon_used else v
-                    icon_used = True
-                parts.append(v or "\x00")
-        body = collapse_empty_slots("".join(parts))
-        return body if not prefix or body.startswith(prefix) else prefix + body
-
-    title = format_once(values)
+    title = _format_slots(template, values, prefix)
     max_len = r["max_length"]
-    over = title_length(title) - max_len
-    if over > 0:
-        if strict_length:
-            raise ValueError("标题过长，请缩短主题或前置标签")
-        repeats = used.count("topic")
-        budget = title_length(topic) - (over + repeats - 1) // repeats
-        if budget >= 2:
-            values["topic"] = _trim_topic(topic, budget)
-            title = format_once(values)
-        if title_length(title) > max_len:
-            title = _trim_topic(title, max_len)
+    if title_length(title) > max_len and strict_length:
+        raise ValueError("标题过长，请缩短主题或前置标签")
+    # Shorten fields, never slice the composed title through a separator or suffix.
+    for key, minimum in (("topic", 3), ("scope", 2), ("topic", 1), ("scope", 1)):
+        over = title_length(title) - max_len
+        if over <= 0:
+            break
+        repeats = used.count(key)
+        if not repeats:
+            continue
+        size = title_length(values[key])
+        budget = max(minimum, size - (over + repeats - 1) // repeats)
+        if budget < size:
+            if budget == 1:
+                values[key] = _TITLE_UNIT.search(values[key])[0]
+            else:
+                values[key] = _trim_topic(values[key], budget)
+            title = _format_slots(template, values, prefix)
+    if title_length(title) > max_len:
+        raise ValueError("标题固定部分过长，请缩短模板或前置标签")
     return title
 
 

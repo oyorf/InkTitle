@@ -18,6 +18,7 @@ import sidebar
 VERSION = titles.VERSION
 URI = "ui://ink-title/settings-" + VERSION + "-native.html"
 LEGACY_URIS = (
+    "ui://ink-title/settings-1.3.4-native.html",
     "ui://ink-title/settings-1.3.3-native.html",
     "ui://ink-title/settings-1.3.2-native.html",
     "ui://ink-title/settings-1.3.1-native.html",

@@ -286,11 +286,11 @@ class Titles(unittest.TestCase):
         r_combo = m.rules({"strategy": "custom", "template": "[{type}] {project}｜{topic} · {status}"})
         self.assertEqual(
             m.render(r_combo, {"topic": "修登录", "type": "", "project": "", "status": "WIP"}),
-            "修登录",
+            "[功能] 修登录",
         )
         # Bilingual status/type auto detection
         r_status = m.rules({"strategy": "status", "template": "{icon} {topic}"})
-        self.assertEqual(m.render(r_status, {"topic": "Fix auth loop", "status": "WIP"}), "Fix auth loop")
+        self.assertEqual(m.render(r_status, {"topic": "Fix auth loop", "status": "WIP"}), "💬 Fix auth loop")
         self.assertEqual(m.render(m.rules({"title_lang": "en", "template": "[{type}] {topic}"}),
                                   {"topic": "重构面板", "type": "重构"}), "[Refactor] 重构面板")
 
@@ -311,7 +311,7 @@ class Titles(unittest.TestCase):
             data.update(status="已完成", type="修Bug", topic="🎬 视频脚本")
             self.assertEqual(m.render(r, data), "🎬 内容创作｜视频脚本")
             for invalid in ("❓", "✅", "🚧", "🎬🎥", "abc", "🐛 text", [], None, "", "🍀\nabc"):
-                self.assertEqual(m.render(r, dict(data, icon=invalid)), "内容创作｜视频脚本")
+                self.assertEqual(m.render(r, dict(data, icon=invalid)), "🎬 内容创作｜视频脚本")
             used = strategies.template_fields(r["template"])
             prompt = m.build_prompt_rules(r, used)
             self.assertNotIn("categories", prompt)
@@ -323,6 +323,85 @@ class Titles(unittest.TestCase):
         self.assertEqual(m.render(m.rules(dict(template="{topic}")), data), "视频脚本")
         r = m.rules(dict(template="{icon} {topic} · {status}"))
         self.assertEqual(m.render(r, data), "🎬 视频脚本")
+
+    def test_short_messages_and_missing_model_slots(self):
+        r = m.rules(dict(template="{icon} {scope}｜{topic}"))
+        cases = [
+            ("测试", {}, "🧪 对话｜测试"),
+            ("你好", dict(topic="问候", scope="", icon="🚧"), "👋 闲聊｜问候"),
+            ("询问心情", dict(topic="   ", scope="🌳", icon="❓"), "💬 闲聊｜询问心情"),
+            ("计算2+3", dict(topic=None, scope=None, icon=[]), "🔢 算术｜计算2+3"),
+            ("Hello", dict(topic="Greeting", icon="👋"), "👋 Chat｜Greeting"),
+        ]
+        for prompt, data, expected in cases:
+            turn = dict(request="旧话题", latestUserMessage=prompt, branch="")
+            with self.subTest(prompt=prompt), patch.object(
+                    self.s, "infer", create=True, return_value=dict(data, should_update=True)):
+                result = m.generate_turn_fields(r, turn, server=self.s, model="test", effort="")
+                self.assertEqual(m._render_turn(r, result, turn, ""), expected)
+        with patch.object(self.s, "infer", create=True, return_value=dict(should_update="false")):
+            self.assertRaises(ValueError, m.generate_turn_fields, r, {}, server=self.s, model="test", effort="")
+        for template, expected in [("{topic}", "测试"), ("{scope}｜{topic}", "对话｜测试"),
+                                   ("{icon} {topic}", "🧪 测试"), ("{branch} · {topic}", "测试")]:
+            self.assertEqual(m.render(dict(r, template=template), dict(topic="测试")), expected)
+
+    def test_complete_layout_survives_short_budget(self):
+        for template in ("{icon} {scope}｜{topic}", "{topic}｜{scope} {icon}"):
+            r = m.rules(dict(template=template, max_length=8))
+            title = m.render(r, dict(topic="测试"*20, scope="系统"*20), strict_length=False)
+            self.assertLessEqual(strategies.title_length(title), 8)
+            for part in ("🧪", "系", "｜", "测"):
+                self.assertIn(part, title)
+        r = m.rules(dict(template="{icon} {scope}｜{topic}", marker_mode="name", projects={"x":"系统"}))
+        self.assertEqual(m.render(r, dict(topic="测试", scope="系统", marker_key="x")), "🧪 系统｜测试")
+
+    def test_repair_only_confirmed_unchanged_writes(self):
+        r, path = self.async_job()
+        r = m.rules(dict(template="{icon} {scope}｜{topic}"))
+        m.save(m.CONFIG, r)
+        for current, written, changed, expected in [
+            ("测试", True, False, "🧪 对话｜测试"),
+            ("🧪 测试", True, False, "🧪 对话｜测试"),
+            ("闲聊｜问候", True, False, "👋 闲聊｜问候"),
+            ("🧪 对话｜测试", True, False, "🧪 对话｜测试"),
+            ("测试", False, False, "测试"),
+            ("测试", True, True, "💬 闲聊｜询问心情"),
+        ]:
+            self.s.advance()
+            self.s.t["name"] = current
+            m.save(path, dict(candidate=current, written=written, issued=True, name_revision=m.name_revision([])))
+            m.hook(self.s.event(prompt="最近心情怎么样"), self.s, r)
+            fields = dict(should_update=changed, topic="询问心情", scope="闲聊", icon="💬")
+            with self.subTest(current=current, written=written, changed=changed), patch.object(
+                    self.s, "infer", create=True, return_value=fields):
+                self.worker(r, "最近心情怎么样")
+                self.assertEqual(self.s.t["name"], expected)
+        self.s.advance()
+        self.s.t["name"] = "测试"
+        m.save(path, dict(candidate="测试", issued=True, written=True, name_revision="other"))
+        self.assertFalse(m.hook(self.s.event(), self.s, r))
+        self.assertTrue(m.read(path)["locked"])
+
+    def test_inline_and_batch_use_selected_slots(self):
+        r = m.rules(dict(template="{icon} {scope}｜{topic}", model="", effort=""))
+        self.s.t["name"] = "问候"
+        m.save(m.state_path(self.s.tid), dict(candidate="问候", written=True, issued=True,
+                                            name_revision=m.name_revision([])))
+        ctx = m.hook(self.s.event(), self.s, r)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("本轮必须补齐", ctx)
+        self.assertEqual(json.loads(ctx.splitlines()[1])["requiredJsonKeys"], ["topic", "scope", "icon"])
+        self.assertNotIn("return an empty string", ctx)
+        with patch.object(m, "Server", return_value=unittest.mock.MagicMock(__enter__=lambda _: self.s)), \
+                patch.dict(m.os.environ, CODEX_THREAD_ID=self.s.tid), \
+                patch.object(sys, "argv", ["titles.py", "apply", self.s.turn, "--payload", '{"topic":"问候"}']):
+            m.save(m.CONFIG, r)
+            self.assertEqual(m.main()["title"], "👋 闲聊｜问候")
+        payload = dict(id=self.s.tid, topic="问候", scope="", icon="❓")
+        with patch.object(m, "Server"), patch.object(m, "catalog", return_value=[dict(id="fast", efforts=[])]), \
+                patch.object(m, "_exec_codex_json", side_effect=[payload, [payload]]):
+            self.assertEqual(m.generate(dict(r, model="fast"), {"topic":"你好"}), "👋 闲聊｜问候")
+            result = m.suggest_batch(r, [{"id":self.s.tid}], "fast")
+            self.assertEqual(result["suggestions"][0]["suggested"], "👋 闲聊｜问候")
 
     def test_icon_inline(self):
         r = m.rules(dict(template="{icon} {topic}", model="", effort=""))
@@ -652,7 +731,7 @@ class Titles(unittest.TestCase):
             self.assertEqual(len(jobs), 1)
             with patch.object(m, "generate_turn_fields", return_value=dict(topic=prompt)):
                 self.assertTrue(m.early(jobs.pop(), self.s, r)["ready"])
-            self.assertEqual(self.s.t["name"], prompt)
+            self.assertEqual(self.s.t["name"], "对话｜" + prompt)
             m.hook(self.s.event(prompt=prompt), self.s, r, launch=jobs.append)
             self.assertFalse(jobs)
         self.assertTrue(m.read(path)["issued"])

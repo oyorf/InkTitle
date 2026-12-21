@@ -199,7 +199,8 @@ function renderPreviewTitle(r, sampleRow, entry = markers.example()) {
     branch: sampleRow.branch,
     date: sampleRow.date,
   };
-  if (proj && proj === map.scope) map.scope = '';
+  const sameScope = proj && used.includes('scope') && proj === map.scope;
+  if (sameScope) map.project = '';
   let iconUsed = false;
   const body = normalizeTemplate(r.template).replace(/\{\{|\}\}|\{([a-z_]+)\}/g, (s, k) => {
     if (!k) return s[0];
@@ -210,7 +211,7 @@ function renderPreviewTitle(r, sampleRow, entry = markers.example()) {
     return map[k] || '\0';
   });
   const title = collapseSlots(body);
-  if (!proj || used.includes('project')) return title;
+  if (!proj || sameScope || used.includes('project')) return title;
   const prefix = proj + (dispLang === 'en' ? ' | ' : '｜');
   return title.startsWith(prefix) ? title : prefix + title;
 }
