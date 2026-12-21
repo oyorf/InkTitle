@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
             assert h["trustStatus"] == "untrusted"
             assert h["eventName"] == ("stop" if action == "stop" else "userPromptSubmit")
             assert not h["async"]
-            assert h["timeoutSec"] == {"hook":5, "stop":2}[action]
+            assert h["timeoutSec"] == {"hook":5, "stop":7}[action]
 
         skills = server.call("skills/list", cwds=[str(repo)], forceReload=True)["data"][0]
         assert any(s["name"].endswith(":organize-titles") and s["enabled"] for s in skills["skills"])
@@ -86,6 +86,9 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         assert run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "stop") == {}
         setting("settings.update", set={"enabled": True})
         assert setting("ink_panel_load")["rules"]["enabled"]
+        assert setting("settings.read")["values"]["wait_for_title"]
+        setting("settings.update", set={"wait_for_title": False})
+        assert not setting("ink_panel_load")["rules"]["wait_for_title"]
         print("PASS  native settings and panel share the global switch")
         m.save(m.CONFIG, dict(strategy="custom", template="{scope}｜{topic}｜{branch}", update_mode="first",
                               model="", effort=""))
@@ -284,6 +287,8 @@ for line in sys.stdin:
     elif method == "turn/start":
         assert params["outputSchema"]["additionalProperties"] is False
         assert params["threadId"] == "private" and params["summary"] == "none"
+        turn = json.loads(params["input"][0]["text"])["turn"]
+        assert turn["latestUserMessage"] == "测试消息" and "photo.png" not in turn["request"]
         if model == "gpt-6.1-terra":
             assert params["effort"] == "none"
         record("calls")
@@ -311,14 +316,18 @@ real.wait()
         record("session_meta", id=tid, timestamp=stamp, cwd=str(repo), originator="Codex Desktop",
                source="vscode", thread_source="user", cli_version="0.179.0", model_provider="openai")
 
-        def next_turn(delay):
+        def next_turn(delay, attachment=False):
             os.environ["INK_TEST_DELAY"] = str(delay)
             if event["session_id"] == tid:
                 record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
-            event.update(session_id=tid, turn_id=str(uuid4()), prompt="测试消息")
+            prompt = "测试消息"
+            if attachment:
+                prompt = ("# Files mentioned by the user:\n\n## photo.png: /tmp/" + "dir/" * 80
+                          + "photo.png\nImage attachment: true\n\n## My request:\n" + prompt)
+            event.update(session_id=tid, turn_id=str(uuid4()), prompt=prompt)
             record("event_msg", type="task_started", turn_id=event["turn_id"],
                    started_at=int(datetime.datetime.now().timestamp()))
-            record("event_msg", type="user_message", message="测试消息", images=[], local_images=[], text_elements=[])
+            record("event_msg", type="user_message", message=prompt, images=[], local_images=[], text_elements=[])
             assert submit() == {}
 
         def finish():
@@ -343,7 +352,7 @@ real.wait()
         assert launch < 3, launch
         for expected in (1, 2):
             sent = time.monotonic()
-            next_turn(10 if expected == 1 else .35)
+            next_turn(10 if expected == 1 else .35, attachment=expected == 2)
             wait_for(lambda: len(pids(cancelled)) == expected)
             elapsed = time.monotonic() - sent
             assert elapsed < 1.5, elapsed
@@ -365,10 +374,11 @@ real.wait()
         assert finish() == {}
         elapsed = time.monotonic() - started
         assert elapsed < .6
-        print(f"PASS  only latest committed, long response Stop {elapsed:.3f}s")
+        print(f"PASS  only latest attachment caption used, long response Stop {elapsed:.3f}s")
 
-        for delay in (.45, 2.5):
+        for wait, delay in [(True, .45), (True, 2.5), (True, 4.7), (False, 5.6), (True, 5.8)]:
             # No system title. The first title must be released by Stop.
+            m.save(m.CONFIG, {**m.rules(), "wait_for_title":wait})
             tid = str(uuid4())
             os.environ["CODEX_THREAD_ID"] = tid
             path = path.with_name(now.strftime("rollout-%Y-%m-%dT%H-%M-%S-") + tid + ".jsonl")
@@ -381,11 +391,22 @@ real.wait()
             assert finish() == {}
             elapsed = time.monotonic() - started
             on_time = bool(m.read(m.state_path(tid)).get("issued"))
-            assert elapsed < 1.8 and on_time == (delay < 1), (elapsed,on_time)
+            assert on_time == (wait and delay < 5), (elapsed, on_time)
             record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
-            wait_for(lambda: m.read(m.state_path(tid)).get("issued"))
+            if wait and delay > 5:
+                assert 5 <= elapsed < 5.6, elapsed
+                wait_for(lambda: pids(cancelled)[-1] == pids(calls)[-1], timeout=1)
+                wait_for(lambda: "ticket" not in m.read(m.state_path(tid)))
+                time.sleep(1)
+                assert not list(m.name_events(tid)) and len(pids(calls)) == count+1
+                with m.Server() as server:
+                    assert not server.thread(tid).get("name")
+                print(f"PASS  timeout Stop {elapsed:.3f}s, private turn interrupted, no late write")
+                continue
+            assert elapsed < (delay + .55 if wait else .6), elapsed
+            wait_for(lambda: m.read(m.state_path(tid)).get("issued"), timeout=delay+2)
             with m.Server() as server:
                 assert server.thread(tid)["name"] == "测试｜最新任务"
             assert len(list(m.name_events(tid))) == 1 and len(pids(calls)) == count+1
-            print(f"PASS  short answer Stop {elapsed:.3f}s, persisted before completion={on_time}, no duplicate")
+            print(f"PASS  short answer wait={wait}, delay={delay}s, Stop {elapsed:.3f}s, persisted before completion={on_time}, no duplicate")
         assert not (m.DATA / "last-error.json").exists()

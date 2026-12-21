@@ -18,6 +18,8 @@ import sidebar
 VERSION = titles.VERSION
 URI = "ui://ink-title/settings-" + VERSION + "-native.html"
 LEGACY_URIS = (
+    "ui://ink-title/settings-1.3.3-native.html",
+    "ui://ink-title/settings-1.3.2-native.html",
     "ui://ink-title/settings-1.3.1-native.html",
     "ui://ink-title/settings-1.3.0-native.html",
     "ui://ink-title/settings-1.2.9-native.html",
@@ -52,6 +54,7 @@ STRAT_CHOICES = {
 }
 FIELDS = {
     "enabled": "boolean",
+    "wait_for_title": "boolean",
     "title_lang": "string",
     "strategy": "string",
     "update_mode": "string",
@@ -204,6 +207,11 @@ def native_settings(snapshot, model_label=None):
         "strategy": {"title": "Naming Strategy / 命名策略"},
         "marker_mode": {"title": "Project marker / 项目标识"},
         "update_mode": {"title": "Update Timing / 更新时机"},
+        "wait_for_title": {
+            "title": "回答结束时等待标题 / Wait for title at the end of a reply",
+            "description": "为帮助侧栏刷新，最多再等 5 秒，超时取消本次命名。关闭后不等待，标题可能稍后显示。"
+                           " / Wait up to 5 seconds to help the sidebar refresh, then cancel naming. "
+                           "When off, naming continues in the background and the title may appear later."},
         "max_length": {"title": "Max Length / 长度上限", "minimum": 8, "maximum": 100,
                        "description": "英文按词，中文按字，空格不计。 / Count English words and Chinese characters. Ignore spaces."},
         "model": {"title": "Title Model / 生成模型", "description": "A separate model starts naming in the background when you send a message and uses additional quota."},
@@ -221,7 +229,7 @@ def native_settings(snapshot, model_label=None):
     layout = [
         group("全局开关 / Global", "enabled"),
         group("Strategy / 命名策略", "strategy", "title_lang", "update_mode", "max_length", "marker_mode"),
-        group("Model / 模型设置", "model", "effort"),
+        group("Model / 模型设置", "model", "effort", "wait_for_title"),
         {"kind": "group", "title": "Studio & Batch Organizer / 策略定制与旧标题整理",
          "items": [{"kind": "tool", "tool": "open_ink_title_settings"}]},
     ]

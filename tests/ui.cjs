@@ -911,6 +911,29 @@ function request(method, params = {}) {
       await field('#sidebarList').waitFor({state:'detached'});
       ui = await mount();
     };
+    await click('#tab-general');
+    assert(await field('#wait_for_title').isChecked());
+    await page.setViewportSize({width:320,height:680});
+    await click('#waitHelpBtn');
+    assert.equal(await field('#waitHelpBtn').getAttribute('aria-expanded'), 'true');
+    assert.match(await field('#waitHelp').innerText(), /5 秒.*取消本次命名.*后台命名/);
+    await fits();
+    await field('#waitHelpBtn').press('Escape');
+    assert(await field('#waitHelp').isHidden());
+    await field('#waitHelpBtn').press('Enter');
+    assert(await field('#waitHelp').isVisible());
+    await field('#waitHelpBtn').press('Space');
+    assert(await field('#waitHelp').isHidden());
+    for (const value of [false, true]) {
+      await click('#wait_for_title');
+      await savePanel();
+      assert.equal(readConfig().wait_for_title, value);
+      await reloadPanel();
+      await click('#tab-general');
+      assert.equal(await field('#wait_for_title').isChecked(), value);
+    }
+    console.log('PASS  Wait for title help, keyboard, autosave and reopen in both states');
+    await page.setViewportSize({width:360,height:690});
     await reloadPanel();
     assert.equal(await selectedStrategy(), 'scope');
     assert(await field('#customRow').isVisible());

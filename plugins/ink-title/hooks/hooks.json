@@ -14,7 +14,7 @@
         "type": "command",
         "command": "/usr/bin/python3 -I \"${PLUGIN_ROOT}/titles.py\" stop",
         "commandWindows": "python -I -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" stop",
-        "timeout": 2,
+        "timeout": 7,
         "statusMessage": "InkTitle: finishing title"
       }]
     }]

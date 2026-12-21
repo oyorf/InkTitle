@@ -108,6 +108,19 @@ class Settings(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "刷新", self.call, "ink_panel_save",
                                revision=off["revision"], rules=titles.rules({}))
 
+    def test_wait_preference_survives_legacy_rules_and_older_panel(self):
+        legacy = {"style": "keep", "model": "", "effort": ""}
+        titles.save(titles.CONFIG, legacy)
+        self.assertTrue(self.call("ink_panel_load")["rules"]["wait_for_title"])
+        self.assertEqual(titles.read(titles.CONFIG), legacy)
+        self.assertTrue(self.call("settings.read")["values"]["wait_for_title"])
+        self.call("settings.update", set={"wait_for_title": False})
+        self.call("ink_panel_save", rules=legacy, revision=titles.revision())
+        self.assertFalse(self.call("ink_panel_load")["rules"]["wait_for_title"])
+        self.assertEqual(titles.rules()["style"], "keep")
+        for bad in ("false", 1, None):
+            self.assertRaises(ValueError, titles.rules, {"wait_for_title": bad})
+
     def test_switch_custom_format_from_native_settings(self):
         label = "自定义 / Custom"
         def options():

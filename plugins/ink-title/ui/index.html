@@ -185,6 +185,16 @@
             <option value="topic" data-i18n="generalSec.modeTopic">主题变化</option>
           </select>
         </div>
+        <div class="row" id="waitRow">
+          <div class="line">
+            <div class="btn-pair">
+              <label for="wait_for_title" data-i18n="generalSec.waitTitle">回答结束时等待标题</label>
+              <button type="button" class="mini-pill" id="waitHelpBtn" aria-controls="waitHelp" aria-expanded="false">?</button>
+            </div>
+            <input type="checkbox" role="switch" id="wait_for_title" aria-describedby="waitHelp">
+          </div>
+          <small id="waitHelp" data-i18n="generalSec.waitHelp" hidden></small>
+        </div>
       </div>
       <div class="box">
         <div class="row">

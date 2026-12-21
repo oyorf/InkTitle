@@ -77,7 +77,7 @@ InkTitle runs locally and uses Codex to update titles. In **General**, the defau
 GPT-6.1 Terra defaults to **Off** for title generation. Updates preserve your saved choice. Change it under **General → Reasoning Effort**. Your chat keeps its own reasoning setting.
 
 - **Follow current chat** adds naming instructions to your message. The current model handles the title in the same request.
-- **Separate model** starts naming in the background as you send a message. A new message in the same chat cancels the previous job. If the reply finishes first, the app waits up to about 1.5 seconds. A late title can still be saved but may appear in the sidebar later. Requests already sent may still use quota.
+- **Separate model** starts naming in the background as you send a message. A new message in the same chat cancels the previous job. By default, if the reply finishes first, InkTitle waits up to 5 more seconds to help the sidebar refresh, then cancels unfinished naming. Turn off **General → Wait for title at reply end** to finish immediately and let naming continue in the background. The title may appear later. Requests already sent may still use quota.
 - **Batch renaming** sends selected chat titles, excerpts, and project information when you click **Suggest titles**. Generating suggestions uses model quota even if you discard them.
 
 Exported settings may contain local paths and personal rules. Check them before sharing. [Hook definitions](plugins/ink-title/hooks/hooks.json) · [Title handling](plugins/ink-title/titles.py)

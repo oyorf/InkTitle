@@ -85,6 +85,7 @@ function applyI18n() {
   text('brandText', d.brandTitle);
   $('brand').setAttribute('aria-label', d.brandAria);
   $('enabled').setAttribute('aria-label', d.generalSec.globalLabel);
+  $('waitHelpBtn').setAttribute('aria-label', d.generalSec.waitHelpLabel);
   $('master').title = d.generalSec.globalLabel + ' · ' + d.generalSec.enabledHint;
   $('reload').title = d.refreshTitle;
   $('reload').setAttribute('aria-label', d.refreshTitle);
@@ -622,6 +623,7 @@ function collect(validate = false) {
   if (validate && !templateFields(tpl).includes('topic')) throw Error(dict().strategySec.missingTopic);
   return {
     enabled: state.rules.enabled,
+    wait_for_title: $('wait_for_title').checked,
     ui_lang: uiLangPref,
     title_lang: document.querySelector('input[name=title_lang]:checked')?.value || 'auto',
     strategy: activeStrategy,
@@ -674,6 +676,7 @@ function fill(r, reset = false) {
   $('template').value = normalizeTemplate(r.template);
   $('max_length').value = r.max_length;
   $('update_mode').value = r.update_mode;
+  $('wait_for_title').checked = r.wait_for_title !== false;
   for (const input of all('input[name=title_lang]')) input.checked = input.value === (r.title_lang || 'auto');
 
   populateModels(r.model, r.effort);
@@ -1470,6 +1473,16 @@ $('scroll').oninput = e => {
 $('scroll').oncompositionstart = () => autosave.composition(true);
 $('scroll').oncompositionend = () => autosave.composition(false);
 $('enabled').onchange = autosave.toggle;
+$('waitHelpBtn').onclick = () => {
+  $('waitHelp').hidden = !$('waitHelp').hidden;
+  $('waitHelpBtn').setAttribute('aria-expanded', String(!$('waitHelp').hidden));
+};
+$('waitRow').onkeydown = e => {
+  if (e.key === 'Escape' && !$('waitHelp').hidden) {
+    $('waitHelpBtn').click();
+    $('waitHelpBtn').focus({preventScroll:true});
+  }
+};
 $('sample').onclick = testTitle;
 $('reload').onclick = () => load();
 $('hookState').onclick = () => showHookHelp($('help').hidden);
