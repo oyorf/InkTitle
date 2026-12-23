@@ -20,7 +20,7 @@
 首次安装和升级都可以把下面这段话发给 Codex 桌面端。支持 macOS 和原生 Windows，后者已做模拟测试，尚未在 Windows 实机验证。[安装检查](docs/install.md) · [Windows 使用说明](WINDOWS.md)
 
 ```text
-请从这个仓库的 v1.3.6 标签安装或升级 InkTitle。
+请从这个仓库的 v1.3.7 标签安装或升级 InkTitle。
 https://github.com/oyorf/InkTitle
 
 请按 docs/install.md 检查系统、依赖、脚本和钩子。
@@ -33,7 +33,7 @@ https://github.com/oyorf/InkTitle
 
 保留注册为本地插件市场的目录。安装或升级后，完全退出并重新打开 Codex，在「设置 → 钩子」里逐项审核 InkTitle 的 `UserPromptSubmit` 和 `Stop`，确认后再信任。
 
-在新对话里发送 **「打开 InkTitle 设置」**，确认面板顶部显示 **v1.3.6**。你可以在这里更改命名规则、选择模型或关闭自动命名。[查看隐私与用量](#隐私与用量)
+在新对话里发送 **「打开 InkTitle 设置」**，确认面板顶部显示 **v1.3.7**。你可以在这里更改命名规则、选择模型或关闭自动命名。[查看隐私与用量](#隐私与用量)
 
 ## 标题格式
 

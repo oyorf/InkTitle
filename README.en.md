@@ -20,7 +20,7 @@
 For a new install or an upgrade, send this prompt in the Codex desktop app on macOS or native Windows. Windows support has been tested in simulation only. [Installation checks](docs/install.md) · [Windows notes (中文)](WINDOWS.md)
 
 ```text
-Install or upgrade InkTitle from tag v1.3.6 in this repository.
+Install or upgrade InkTitle from tag v1.3.7 in this repository.
 https://github.com/oyorf/InkTitle
 
 Follow docs/install.md to check my OS, dependencies, scripts and hooks.
@@ -33,7 +33,7 @@ Leave hook approval to me.
 
 Keep the folder registered as your local marketplace. After installing or upgrading, quit and reopen Codex. Review InkTitle’s `UserPromptSubmit` and `Stop` hooks under **Settings → Hooks** before trusting them.
 
-Send **“Open InkTitle settings”** in a new chat and check that **v1.3.6** appears at the top. You can change title formats, choose a model, or turn off auto-naming here. [Privacy and usage](#privacy-and-usage)
+Send **“Open InkTitle settings”** in a new chat and check that **v1.3.7** appears at the top. You can change title formats, choose a model, or turn off auto-naming here. [Privacy and usage](#privacy-and-usage)
 
 ## Title formats
 
