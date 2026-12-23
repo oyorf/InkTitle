@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · Source v1.3.6 · <a href="https://github.com/oyorf/InkTitle/releases/latest">Latest release</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong> · Source v1.3.7 · <a href="https://github.com/oyorf/InkTitle/releases/latest">Latest release</a>
 </p>
 
 <p align="center">
@@ -81,15 +81,15 @@ You can turn off **Auto-naming** and still run a one-time cleanup.
 
 ## Privacy and usage
 
-InkTitle runs locally and uses Codex to update titles. In **General**, the default model setting is **Auto**. It uses a separate model with OpenAI and follows the current chat when it detects a third-party provider.
+InkTitle runs locally and uses Codex to update titles. Choose **Parallel mode** or **Follow mode** under **General → Naming mode**. Parallel mode is the default.
 
 GPT-6.1 Terra defaults to **Off** for title generation. Updates preserve your saved choice. Change it under **General → Reasoning Effort**. Your chat keeps its own reasoning setting.
 
-- **Follow current chat** adds naming instructions to your message. The current model handles the title in the same request.
-- **Separate model** starts naming in the background as you send a message. A new message in the same chat cancels the previous job. Requests already sent may still use quota.
+- **Follow mode** adds naming instructions to your message. The current model handles the title in the same request.
+- **Parallel mode** starts a separate naming request in the background when you send a message. A new message in the same chat cancels the previous job. Requests already sent may still use quota.
 - **Batch renaming** sends selected chat titles, excerpts, and project information when you click **Suggest titles**. Generating suggestions uses model quota even if you discard them.
 
-With a separate model, **General → Wait for title at reply end** is on by default. If the reply finishes first, InkTitle waits up to 5 more seconds to help the sidebar refresh. It then cancels unfinished work. Title changes already sent to Codex stay in place. Turn this off to finish immediately and let naming continue in the background. The title may appear later.
+In Parallel mode, **General → Wait for title at reply end** is on by default. If the reply finishes first, InkTitle waits up to 5 more seconds to help the sidebar refresh. It then cancels unfinished work. Title changes already sent to Codex stay in place. Turn this off to finish immediately and let naming continue in the background. The title may appear later.
 
 Exported settings may contain local paths and personal rules. Check them before sharing. [Hook definitions](plugins/ink-title/hooks/hooks.json) · [Title handling](plugins/ink-title/titles.py)
 

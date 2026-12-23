@@ -54,9 +54,7 @@ def _current(server, tid, state, kind, cached):
     row = server.thread(tid)
     if row.get("id") != tid or row.get("name") != state.get("candidate"):
         return False
-    # A previously managed top-level chat may have been created by an
-    # assistant. This exception never enrolls it in the automatic hooks.
-    if not m.desktop(row, previously_written=kind == "stale"):
+    if not m.desktop(row):
         return False
     events = list(m.name_events(tid))
     if m.name_revision(events) != state["name_revision"]:

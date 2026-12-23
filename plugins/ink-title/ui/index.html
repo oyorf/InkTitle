@@ -168,7 +168,26 @@
     </section>
 
     <section id="general" role="tabpanel" aria-labelledby="tab-general" hidden>
-      <div class="box">
+      <div class="box" id="namingMode">
+        <fieldset class="row">
+          <legend data-i18n="generalSec.namingMode">命名模式</legend>
+          <div class="mode-options">
+            <label>
+              <input type="radio" name="naming_mode" value="parallel" aria-labelledby="parallelLabel" aria-describedby="parallelHint" checked>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M3 17h17m-4-4 4 4-4 4"/></svg>
+              <span id="parallelLabel" data-i18n="generalSec.parallel">并行模式</span>
+              <small id="parallelHint" data-i18n="generalSec.parallelHint">在后台生成标题，单独计入模型用量。</small>
+            </label>
+            <label>
+              <input type="radio" name="naming_mode" value="follow" aria-labelledby="followLabel" aria-describedby="followHint">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15a4 4 0 0 1-4 4H10l-6 3v-5a4 4 0 0 1-1-2.7V8a4 4 0 0 1 4-4h9.5a4 4 0 0 1 4 4zM8 10h8m-8 4h5"/></svg>
+              <span id="followLabel" data-i18n="generalSec.follow">跟随模式</span>
+              <small id="followHint" data-i18n="generalSec.followHint">由当前对话生成标题，不单独发起请求。</small>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="box" id="parallelSettings">
         <div class="row">
           <div class="line"><label for="model" data-i18n="generalSec.model">生成模型</label><select id="model"></select></div>
         </div>

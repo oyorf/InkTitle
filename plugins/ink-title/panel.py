@@ -18,6 +18,7 @@ import sidebar
 VERSION = titles.VERSION
 URI = "ui://ink-title/settings-" + VERSION + "-native.html"
 LEGACY_URIS = (
+    "ui://ink-title/settings-1.3.6-native.html",
     "ui://ink-title/settings-1.3.5-native.html",
     "ui://ink-title/settings-1.3.4-native.html",
     "ui://ink-title/settings-1.3.3-native.html",
@@ -46,6 +47,7 @@ MIME = "text/html;profile=mcp-app"
 MODEL_AUTO = "auto"
 MODEL_AUTO_LABEL = "自动快模型（推荐） / Auto Fast (Recommended)"
 MODEL_DEFAULT = "跟随当前会话 / Follow Chat"
+NAMING_MODES = {"并行模式 / Parallel": "parallel", "跟随模式 / Follow": "follow"}
 LANG_CHOICES = {"Auto": "auto", "中文": "zh", "English": "en"}
 MODES = {"仅首次 / First only": "first", "主题变化 / Topic shift": "topic"}
 EFFORTS = {"默认 / Default": "", "最小 / Minimal": "minimal", "低 / Low": "low", "中 / Medium": "medium",
@@ -56,6 +58,7 @@ STRAT_CHOICES = {
 }
 FIELDS = {
     "enabled": "boolean",
+    "naming_mode": "string",
     "wait_for_title": "boolean",
     "title_lang": "string",
     "strategy": "string",
@@ -175,7 +178,7 @@ TOOLS.append(_sync_tool)
 
 def native_settings(snapshot, model_label=None):
     r = snapshot["rules"]
-    models = {MODEL_AUTO_LABEL: MODEL_AUTO, MODEL_DEFAULT: ""}
+    models = {MODEL_AUTO_LABEL: MODEL_AUTO}
     for model in snapshot["models"]:
         models[model["name"]] = model["id"]
     if r["model"] not in models.values():
@@ -191,6 +194,7 @@ def native_settings(snapshot, model_label=None):
     if selected == r["model"] and r["effort"] not in effort_map.values():
         effort_map["关闭 / Off" if r["effort"] == "none" else r["effort"]] = r["effort"]
     choices = {
+        "naming_mode": NAMING_MODES,
         "title_lang": LANG_CHOICES,
         "strategy": {label: key for label, key in STRAT_CHOICES.items()
                      if key != "custom" or r["custom_strategy"] is not None},
@@ -209,6 +213,10 @@ def native_settings(snapshot, model_label=None):
         "strategy": {"title": "Naming Strategy / 命名策略"},
         "marker_mode": {"title": "Project marker / 项目标识"},
         "update_mode": {"title": "Update Timing / 更新时机"},
+        "naming_mode": {
+            "title": "命名模式 / Naming mode",
+            "description": "并行模式单独请求模型生成标题，跟随模式由当前对话生成。"
+                           " / Parallel sends a separate request. Follow uses the current chat."},
         "wait_for_title": {
             "title": "回答结束时等待标题 / Wait for title at the end of a reply",
             "description": "为帮助侧栏刷新，最多再等 5 秒，超时取消本次命名。关闭后不等待，标题可能稍后显示。"
@@ -230,11 +238,13 @@ def native_settings(snapshot, model_label=None):
 
     layout = [
         group("全局开关 / Global", "enabled"),
+        group("命名模式 / Naming mode", "naming_mode"),
         group("Strategy / 命名策略", "strategy", "title_lang", "update_mode", "max_length", "marker_mode"),
-        group("Model / 模型设置", "model", "effort", "wait_for_title"),
         {"kind": "group", "title": "Studio & Batch Organizer / 策略定制与旧标题整理",
          "items": [{"kind": "tool", "tool": "open_ink_title_settings"}]},
     ]
+    if r["naming_mode"] == "parallel":
+        layout.insert(2, group("并行设置 / Parallel settings", "model", "effort", "wait_for_title"))
     return {"schema": {"type": "object", "properties": props}, "values": values, "layout": layout}, choices
 
 
@@ -259,6 +269,12 @@ def set_enabled(enabled, revision):
 def update_fields(changes):
     if not isinstance(changes, dict) or not changes or changes.keys() - FIELDS.keys():
         raise ValueError("请检查修改的选项 / Invalid setting field")
+    # Keep already-open versions of the native model picker working.
+    if changes.get("model") == MODEL_DEFAULT:
+        if changes.get("effort") not in (None, "默认 / Default") or "naming_mode" in changes:
+            raise ValueError("请检查命名模式 / Check the naming mode")
+        changes = {k: v for k, v in changes.items() if k not in ("model", "effort")}
+        changes["naming_mode"] = "跟随模式 / Follow"
     with writing():
         snap = titles.settings({"action": "load"})
         if set(changes) == {"enabled"}:
@@ -286,15 +302,11 @@ def update_fields(changes):
             lang_key = "en" if r["title_lang"] == "en" else "zh"
             r["template"] = strategies.STRATEGIES[r["strategy"]][lang_key]["template"]
         if r["model"] != snap["rules"]["model"] and "effort" not in changes:
-            if not r["model"]:
-                r["effort"] = ""
-            elif r["model"] == "auto":
+            if r["model"] == "auto":
                 r["effort"] = snap.get("providerInfo", {}).get("autoResolvedEffort") or ""
             else:
                 m = next((item for item in snap.get("models", []) if item["id"] == r["model"]), None)
                 r["effort"] = m.get("namingEffort", "") if m else ""
-        if not r["model"] and r["effort"]:
-            raise ValueError("跟随当前会话时，推理强度请选默认 / Reset effort when following chat")
         snap.update(titles.settings({"action": "save", "rules": r, "revision": snap["revision"]}))
         return {"values": native_settings(snap)[0]["values"]}
 
@@ -316,7 +328,7 @@ def thread_scope(tid):
                 return "locked"
             if state.get("issued") or (state.get("candidate") and not state.get("pending")):
                 return "managed"
-            if not titles.may_adopt(server, tid, name, events):
+            if not titles.may_adopt(server, thread, name, events):
                 return "protected"
             turns = server.turns(tid, limit=2)
             if state.get("pending") and turns and state.get("turn") == turns[0]["id"]:

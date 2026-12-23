@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from uuid import uuid4
-from title_fixture import desktop_pair
+from title_fixture import creation_logs, desktop_pair
 
 repo = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo / "plugins/ink-title"))
@@ -97,6 +97,13 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         loaded = setting("ink_panel_load")
         assert loaded["revision"] == m.revision() and loaded["platform"] == sys.platform
         assert not loaded["warning"], loaded["warning"]
+        assert loaded["rules"]["naming_mode"] == "follow" and loaded["defaults"]["naming_mode"] == "parallel"
+        assert setting("settings.read")["values"]["naming_mode"] == "跟随模式 / Follow"
+        setting("settings.update", set={"naming_mode": "并行模式 / Parallel"})
+        assert setting("ink_panel_load")["rules"]["naming_mode"] == "parallel"
+        setting("settings.update", set={"naming_mode": "跟随模式 / Follow"})
+        assert setting("ink_panel_load")["rules"]["naming_mode"] == "follow"
+        print("PASS  legacy Follow preference, Parallel default, native and embedded settings agree")
         setting("ink_panel_projects")
         setting("ink_panel_toggle", enabled=False, revision=m.revision())
         assert not m.rules()["enabled"]
@@ -129,8 +136,8 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
 
     # Configure project_progress strategy with inline Follow Chat for multi-turn apply verification
     m.save(m.CONFIG, {
-        "model": "",
-        "effort": "",
+        "naming_mode": "follow",
+        "model": "auto",
         "strategy": "project_progress",
         "template": "{project}｜{topic} · {status}",
         "update_mode": "progress",
@@ -269,6 +276,32 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         assert server.thread(managed_id)["name"] == "整理测试"
         assert server.thread(tid)["name"] == "手写旧标题"
     print("PASS  batch organizer skips a locked chat and verifies a selected title across app servers")
+
+    # A chat opened by create_thread can already have a name at first submission.
+    tid, turn, parent = str(uuid4()), str(uuid4()), str(uuid4())
+    os.environ["CODEX_THREAD_ID"] = tid
+    event.update(session_id=tid, turn_id=turn)
+    path = path.with_name(now.strftime("rollout-%Y-%m-%dT%H-%M-%S-") + tid + ".jsonl")
+    record("session_meta", id=tid, timestamp=stamp, cwd=str(repo), originator="Codex Desktop",
+           source="vscode", thread_source="agent_created_thread", cli_version="0.179.0", model_provider="openai")
+    attribution = dict(turn_id=turn, turn_trigger="app_tool_create_thread", parent_turn_id=parent,
+                       root_turn_id=parent, initiating_agent_path=None)
+    record("event_msg", type="task_started", turn_id=turn, started_at=int(time.time()),
+           root_turn_id=parent, turn_attribution=attribution)
+    record("event_msg", type="user_message", message="整理历史记录", images=[], local_images=[], text_elements=[])
+    simulate_rename("创建时指定的标题")
+    creation_logs(m.DESKTOP_LOGS, tid, list(m.name_events(tid))[-1]["updated_at"], parent)
+    assert submit()["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert prepare("查看历史记录") == {"ready":True, "title":"工具｜查看历史记录"}
+    with m.Server() as server:
+        assert server.thread(tid)["name"] == "工具｜查看历史记录"
+        items = m.scan_threads(server, m.rules(), str(repo), 20)
+        assert any(row["id"] == tid and row["lockState"] == "managed" for row in items)
+    simulate_rename("手动保留")
+    assert not submit() and m.read(m.state_path(tid))["locked"]
+    with m.Server() as server:
+        assert server.thread(tid)["name"] == "手动保留"
+    print("PASS  installed hooks adopt a verified create_thread title, list the chat and protect a manual edit")
 
     if sys.platform == "darwin":
         if bundled:

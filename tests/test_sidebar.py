@@ -144,12 +144,13 @@ class Sidebar(unittest.TestCase):
             self.conn.execute("UPDATE local_thread_catalog SET missing_candidate=1 WHERE thread_id=?", (self.tid,))
         self.assertFalse(sidebar.scan()["stale"])
 
-    def test_no_automatic_naming_on_agent_created_top_level_thread(self):
+    def test_agent_created_chat_is_eligible_only_while_independent(self):
         row = self.desktop.rows[self.tid]
         row["threadSource"] = "agent_created_thread"
-        self.assertFalse(m.desktop(row))
+        self.assertTrue(m.desktop(row))
         self.selection()
         row["parentThreadId"] = self.ok
+        self.assertFalse(m.desktop(row))
         self.assertFalse(sidebar.scan()["stale"])
 
     def test_different_cached_revision_before_click_skips_it(self):

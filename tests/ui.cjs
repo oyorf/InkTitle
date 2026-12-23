@@ -377,6 +377,12 @@ function request(method, params = {}) {
     // Auto and explicit Terra both default to Off. Model default remains a separate option.
     await field('#tab-strategy').press('ArrowRight');
     assert.equal(await field('#tab-general').getAttribute('aria-selected'), 'true');
+    const parallel = '[name="naming_mode"][value="parallel"]';
+    const follow = '[name="naming_mode"][value="follow"]';
+    assert.equal(await field('#general > .box:first-child legend').innerText(), '命名模式');
+    assert.equal(await field('#namingMode input[type=radio]').count(), 2);
+    assert(await field(parallel).isChecked());
+    assert.equal(await field('#model option[value=""]').count(), 0);
     assert(await field('#effortRow').isVisible());
     assert.equal(await field('#effort').inputValue(), 'none');
     assert.equal(await field('#effort option[value="none"]').textContent(), '关闭');
@@ -431,15 +437,37 @@ function request(method, params = {}) {
     await field('#sampleResult').getByText(/修复设置/).waitFor();
     await shot('sample-390');
     await page.setViewportSize({width: 918, height: 760});
-    await field('#model').selectOption('');
+    await field(parallel).press('ArrowRight');
+    assert(await field(follow).isChecked());
+    assert(await field('#model').isHidden());
     assert(await field('#effortRow').isHidden());
+    assert(await field('#waitRow').isHidden());
+    assert(await field('#update_mode').isVisible());
     assert(await field('#sampleBanner').isHidden());
+    await shot('general-follow');
+    await click('#parallelLabel');
+    assert(await field('#waitRow').isVisible());
     await field('#model').selectOption('demo-fast');
     assert.equal(await field('#effort').inputValue(), 'low');
     assert.equal(await field('#effort option[value="none"]').count(), 0);
+    await field('#effort').selectOption('high');
+    await click('#followLabel');
+    await savePanel();
+    assert.equal(readConfig().naming_mode, 'follow');
+    assert.equal(readConfig().model, 'demo-fast');
+    assert.equal(readConfig().effort, 'high');
+    ui = await mount();
+    await click('#tab-general');
+    assert(await field(follow).isChecked() && await field('#parallelSettings').isHidden());
+    await click('#parallelLabel');
+    assert.equal(await field('#model').inputValue(), 'demo-fast');
+    assert.equal(await field('#effort').inputValue(), 'high');
     await field('#model').selectOption('gpt-6.1-terra');
     assert.equal(await field('#effort').inputValue(), 'none');
-    await field('#model').selectOption('');
+    await field('#model').selectOption('auto');
+    await click('#followLabel');
+    await savePanel();
+    console.log('PASS  Parallel default, Follow mode, keyboard, saved model and effort on remount');
 
     // Marker choices remain independent of the strategy. Test with two same-name folders.
     await page.setViewportSize({width: 390, height: 680});
@@ -742,6 +770,7 @@ function request(method, params = {}) {
     // Save settings & verify persisted JSON
     await savePanel();
     const saved = JSON.parse(fs.readFileSync(path.join(temp, 'ink-title', 'rules.json')));
+    assert.equal(saved.naming_mode, 'follow');
     assert.equal(saved.projects['/work/web-app'], '前端');
     assert.equal(saved.projects['/studio/web-app'], '工作台');
     assert.deepEqual(saved.project_icons, {});
@@ -788,6 +817,10 @@ function request(method, params = {}) {
       await savePanel();
       assert.equal(readConfig().marker_mode,expected);
     }
+    // A legacy empty model meant Follow. Do not interpret it as a new install.
+    await importRules({model:'',effort:''});
+    assert(await field(follow).isChecked() && await field('#waitRow').isHidden());
+    assert.equal(readConfig().naming_mode, 'follow');
     // Import a legacy template, check its slot, then restore the saved configuration.
     await click('#tab-general');
     await click('#importBtn');
@@ -807,6 +840,9 @@ function request(method, params = {}) {
     await click('#langToggle');
     assert.equal(await field('#tab-strategy').innerText(), 'Strategy');
     assert.equal(await field('#tab-organize').innerText(), 'Organize');
+    assert.equal(await field('#followLabel').innerText(), 'Follow mode');
+    assert(await field(follow).isChecked());
+    await click('#parallelLabel');
     await field('#model').selectOption('auto');
     assert.equal(await field('#effort option:checked').textContent(), 'Off');
     await field('#model').selectOption(saved.model);
@@ -940,6 +976,7 @@ function request(method, params = {}) {
       ui = await mount();
     };
     await click('#tab-general');
+    assert(await field(parallel).isChecked());
     assert(await field('#wait_for_title').isChecked());
     await page.setViewportSize({width:320,height:680});
     await click('#waitHelpBtn');
@@ -1045,7 +1082,7 @@ function request(method, params = {}) {
     await click('#togglePreview');
     await field('#scroll').evaluate(e => e.scrollTop = 0);
     await click('#langToggle');
-    assert.equal(await field('#model option:checked').innerText(), 'Follow current chat');
+    assert.equal(await field('#parallelLabel').innerText(), 'Parallel mode');
     for (const width of [320, 375, 520, 918]) {
       await page.setViewportSize({ width, height: 680 });
       await headerFits();
@@ -1123,6 +1160,8 @@ function request(method, params = {}) {
     await click('#acceptSettings');
     await savePanel();
     assert.equal(readConfig().style,'');
+    assert.equal(readConfig().naming_mode,'parallel');
+    assert(await field(parallel).isChecked() && await field('#parallelSettings').isVisible());
     assert.equal(readConfig().enabled,beforeReset.enabled);
     assert.deepEqual(readConfig().projects,beforeReset.projects);
     assert.deepEqual(readConfig().custom_strategy,beforeReset.custom_strategy);

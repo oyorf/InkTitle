@@ -599,13 +599,23 @@ function fillVocabLists(r) {
   renderVocabEditors();
 }
 
+function namingMode() {
+  return document.querySelector('input[name=naming_mode]:checked').value;
+}
+
+function showNamingMode() {
+  const follow = namingMode() === 'follow';
+  $('parallelSettings').hidden = $('waitRow').hidden = follow;
+  if (follow) {
+    $('waitHelp').hidden = true;
+    $('waitHelpBtn').setAttribute('aria-expanded', 'false');
+    clearSample();
+  }
+}
+
 function effectiveModelId() {
   const val = $('model').value;
-  if (!val) return '';
-  if (val === 'auto') {
-    return state?.providerInfo?.isThirdParty ? '' : (state?.providerInfo?.autoResolvedModel || '');
-  }
-  return val;
+  return val === 'auto' ? (state?.providerInfo?.autoResolvedModel || '') : val;
 }
 
 function namingEffort(model) {
@@ -621,7 +631,7 @@ function effort(selected = '') {
   const m = state.models.find(m => m.id === effId);
   const separate = !!effId;
   const isCustom = !!(separate && (!m || m.custom));
-  const opts = [['', isCustom ? d.generalSec.effortProvider : (separate ? d.generalSec.effortDefault : d.generalSec.effortFollow)]];
+  const opts = [['', isCustom ? d.generalSec.effortProvider : d.generalSec.effortDefault]];
   if (m && !m.custom) opts.push(...m.efforts.map(e => [e, d.efforts[e] || e]));
   else if (isCustom) opts.push(...['low', 'medium', 'high'].map(e => [e, d.efforts[e] || e]));
   if (selected && !opts.some(o => o[0] === selected)) opts.push([selected, d.efforts[selected] || selected]);
@@ -640,6 +650,7 @@ function collect(validate = false) {
   if (validate && !templateFields(tpl).includes('topic')) throw Error(dict().strategySec.missingTopic);
   return {
     enabled: state.rules.enabled,
+    naming_mode: namingMode(),
     wait_for_title: $('wait_for_title').checked,
     ui_lang: uiLangPref,
     title_lang: document.querySelector('input[name=title_lang]:checked')?.value || 'auto',
@@ -675,12 +686,10 @@ function change(delay = 500) {
 function populateModels(model, strength) {
   const d = dict();
   const pi = state.providerInfo || {};
-  const autoLabel = pi.isThirdParty
-    ? tr('generalSec.autoThirdParty', {prov: pi.provider || 'custom'})
-    : (pi.autoResolvedName ? tr('generalSec.autoFast', {name: pi.autoResolvedName}) : d.generalSec.autoGeneric);
+  const autoLabel = pi.autoResolvedName ? tr('generalSec.autoFast', {name: pi.autoResolvedName})
+    : (pi.isThirdParty ? d.generalSec.autoThirdParty : d.generalSec.autoGeneric);
   const models = [
     ['auto', autoLabel],
-    ['', d.generalSec.followChat],
     ...state.models.map(m => [m.id, m.custom ? `${m.name} · ${m.provider || 'custom'}` : m.name]),
   ];
   if (model && !models.some(o => o[0] === model)) models.push([model, model]);
@@ -693,6 +702,8 @@ function fill(r, reset = false) {
   $('template').value = normalizeTemplate(r.template);
   $('max_length').value = r.max_length;
   $('update_mode').value = r.update_mode;
+  for (const input of all('input[name=naming_mode]')) input.checked = input.value === r.naming_mode;
+  showNamingMode();
   $('wait_for_title').checked = r.wait_for_title !== false;
   for (const input of all('input[name=title_lang]')) input.checked = input.value === (r.title_lang || 'auto');
 
@@ -720,7 +731,7 @@ function populateOrganizeModels() {
   const prev = sel.value;
   const fallback = effectiveModelId() || state.providerInfo?.autoResolvedModel || (models[0]?.id || '');
   const chosen = [prev, fallback].find(value => opts.some(([id]) => id === value));
-  options(sel, opts.length ? opts : [['', dict().generalSec.followChat]], chosen || opts[0]?.[0] || '');
+  options(sel, opts.length ? opts : [['', dict().generalSec.noModel]], chosen || opts[0]?.[0] || '');
   sel.disabled = !opts.length;
 }
 
@@ -1223,7 +1234,7 @@ function showSample(label, value = '', error = false) {
 }
 
 async function testTitle() {
-  if (busy) return;
+  if (busy || namingMode() !== 'parallel') return;
   lock(true);
   try {
     sampleKey = draftKey(collect());
@@ -1408,6 +1419,7 @@ $('previewLangBtn').onclick = () => {
   $('previewLangBtn').textContent = previewLang === 'zh' ? '中' : 'EN';
   change();
 };
+for (const radio of all('input[name=naming_mode]')) radio.onchange = showNamingMode;
 $('model').onchange = () => {
   effort(namingEffort($('model').value));
   change();
@@ -1471,6 +1483,14 @@ $('applyImportBtn').onclick = () => {
       throw Error(uiLang === 'zh' ? '自定义策略格式无效' : 'Invalid custom strategy');
     }
     const merged = {...state.defaults, ...parsed};
+    if (parsed.model === '') {
+      merged.naming_mode = parsed.naming_mode ?? 'follow';
+      merged.model = 'auto';
+      merged.effort = namingEffort('auto');
+    }
+    if (!['parallel', 'follow'].includes(merged.naming_mode)) {
+      throw Error(uiLang === 'zh' ? '命名模式无效' : 'Invalid naming mode');
+    }
     if (!Object.hasOwn(parsed, 'effort')) merged.effort = namingEffort(merged.model);
     if (!parsed.strategy) merged.strategy = detectStrategyFromTemplate(merged.template);
     if (!Object.hasOwn(parsed, 'marker_mode')) delete merged.marker_mode;

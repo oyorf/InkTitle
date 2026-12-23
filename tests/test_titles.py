@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "plugins/ink-title"))
 import strategies
 import titles as m
-from title_fixture import desktop_pair, mock_server
+from title_fixture import creation_logs, desktop_pair, mock_server
 
 
 # Synthetic time window and UUIDv7 for the desktop log matching tests.
@@ -253,6 +253,139 @@ class Titles(unittest.TestCase):
                 self.s.t[key] = value
                 self.assertFalse(self.hook())
 
+    def created_chat(self, *, named=True):
+        self.s = Mock()
+        tid = self.s.tid
+        self.s.turn = EARLY_TURN
+        self.s.history = [dict(id=EARLY_TURN, startedAt=START)]
+        self.parent = str(uuid4())
+        self.stamp = "2024-01-01T00:00:00.551Z"
+        self.rollout = m.HOME / (tid + ".jsonl")
+        self.s.t.update(threadSource="agent_created_thread", path=str(self.rollout))
+        meta = dict(id=tid, thread_source="agent_created_thread")
+        task = dict(type="task_started", turn_id=EARLY_TURN,
+                    turn_attribution=dict(turn_trigger="app_tool_create_thread",
+                                          turn_id=EARLY_TURN, parent_turn_id=self.parent))
+        self.rollout.write_text(m.dump(dict(type="session_meta", payload=meta)) + "\n"
+                                + m.dump(dict(type="event_msg", payload=task)) + "\n")
+        if named:
+            self.s.t["name"] = "创建时指定的标题"
+            self.write_default(self.stamp, with_logs=False)
+
+    def test_agent_created_chat_uses_selected_strategy_and_respects_manual_edits(self):
+        self.created_chat()
+        creation_logs(m.DESKTOP_LOGS, self.s.tid, self.stamp, self.parent)
+        self.s.advance()
+        self.r = m.rules(dict(template="{icon} {scope}｜{topic}", model="", update_mode="topic"))
+        self.assertIn("旧会话首次接管", self.hook()["hookSpecificOutput"]["additionalContext"])
+        title = m.render(self.r, dict(icon="📚", scope="练习", topic="查看历史记录"))
+        self.assertEqual(self.prepare(title), dict(ready=True, title="📚 练习｜查看历史记录"))
+        self.s.advance()
+        self.assertTrue(self.hook())
+        self.s.t["name"] = "我的名字"
+        self.assertFalse(self.prepare()["ready"])
+        self.assertFalse(self.hook())
+        self.assertTrue(m.read(m.state_path(self.s.tid))["locked"])
+
+    def test_agent_created_empty_and_desktop_generated_chats_can_be_named(self):
+        self.created_chat(named=False)
+        self.r["update_mode"] = "first"
+        self.assertTrue(self.hook())
+        self.simulate_early_title()
+        self.assertTrue(self.prepare()["ready"])
+        self.s.advance()
+        self.assertFalse(self.hook())
+
+    def test_agent_created_requires_verified_creation_or_desktop_title(self):
+        for case in ("no_logs", "wrong_chat", "wrong_parent", "other_launch", "too_late",
+                     "already_returned", "other_source", "bad_meta", "wrong_turn", "multiple", "duplicate"):
+            with self.subTest(case=case):
+                self.created_chat()
+                m.DESKTOP_LOGS = m.HOME / case
+                if case == "other_source":
+                    self.s.t["threadSource"] = "user"
+                if case == "bad_meta":
+                    self.rollout.write_text("{")
+                if case == "wrong_turn":
+                    self.s.history[0]["id"] = str(uuid4())
+                if case == "multiple":
+                    self.index.write_text(self.index.read_text() * 2)
+                if case != "no_logs":
+                    creation_logs(m.DESKTOP_LOGS, str(uuid4()) if case == "wrong_chat" else self.s.tid,
+                                  self.stamp, str(uuid4()) if case == "wrong_parent" else self.parent,
+                                  other_launch=case == "other_launch",
+                                  return_ms={"too_late": 400, "already_returned": -2}.get(case, 5))
+                if case == "duplicate":
+                    creation_logs(m.DESKTOP_LOGS, self.s.tid, self.stamp, self.parent)
+                self.assertFalse(self.hook())
+                self.assertFalse(m.state_path(self.s.tid).exists())
+                self.assertEqual(self.s.t["name"], "创建时指定的标题")
+
+    def test_agent_created_initial_title_can_arrive_during_inference(self):
+        r, _ = self.async_job()
+        self.created_chat(named=False)
+        self.s.t["threadSource"] = None  # A new app-server may not yet have indexed the chat.
+        m.hook(self.s.event(), self.s, r)
+        def assign(*args, **kwargs):
+            self.s.t["name"] = "创建时指定的标题"
+            self.write_default(self.stamp, with_logs=False)
+            creation_logs(m.DESKTOP_LOGS, self.s.tid, self.stamp, self.parent)
+            # The worker must not send a competing request on the inference connection.
+            with patch.object(self.s, "oldest_turn", side_effect=AssertionError), \
+                 patch.object(self.s, "thread", side_effect=AssertionError):
+                kwargs["check"]()
+            return dict(scope="练习", topic="查看历史记录")
+        with patch.object(m, "generate_turn_fields", side_effect=assign):
+            self.assertTrue(self.worker(r)["ready"])
+        self.assertEqual(self.s.t["name"], "练习｜查看历史记录")
+
+    def test_agent_created_adjacent_chats_need_distinct_creation_evidence(self):
+        self.created_chat()
+        peer = str(uuid4())
+        second = "2024-01-01T00:00:00.731Z"
+        launch = creation_logs(m.DESKTOP_LOGS, self.s.tid, self.stamp, self.parent)
+        creation_logs(m.DESKTOP_LOGS, peer, second, self.parent, launch=launch)
+        self.assertTrue(self.hook())
+        self.assertTrue(m.desktop_generated(peer, m.parse_stamp(second), creator=self.parent))
+        # A new overlapping creation makes the parent's return ambiguous.
+        creation_logs(m.DESKTOP_LOGS, str(uuid4()), "2024-01-01T00:00:00.590Z",
+                      self.parent, launch=launch)
+        self.assertFalse(m.desktop_generated(self.s.tid, m.parse_stamp(self.stamp), creator=self.parent))
+
+    def test_agent_created_cannot_be_renamed_after_attachment(self):
+        self.created_chat()
+        self.s.t["attachedToThreadId"] = "new-parent"
+        with self.assertRaises(RuntimeError):
+            m.write_verified(self.s, self.s.tid, self.s.t["name"], "不要写入")
+        self.assertEqual(self.s.t["name"], "创建时指定的标题")
+
+    def test_agent_created_batch_requires_independent_chat_and_unchanged_title(self):
+        self.created_chat()
+        row = self.s.t
+        excluded = [dict(row, id=str(uuid4()), **flag) for flag in (
+            dict(agentRole="worker"), dict(ephemeral=True), dict(attachedToThreadId="main"),
+            dict(forkedFromId="fork"), dict(parentThreadId="parent"), dict(threadSource="subagent"),
+            dict(threadSource="automation"))]
+        for other in excluded:
+            self.assertFalse(m.desktop(other))
+        with patch.object(self.s, "call", return_value=dict(data=[*excluded, row])):
+            item, = m.scan_threads(self.s, self.r)
+        self.assertEqual(item["id"], self.s.tid)
+        self.assertEqual(item["lockState"], "protected")
+        m.selected_context(self.s, [item])
+        change = dict(id=item["id"], expected=item["name"], revision=item["revision"], title="整理标题")
+        def apply():
+            return m.apply_batch(self.s, [change])["results"][0]["ok"]
+        row["parentThreadId"] = "new-parent"
+        self.assertFalse(apply())
+        del row["parentThreadId"]
+        self.assertTrue(apply())
+        self.assertEqual(row["name"], change["title"])
+        row["name"] = "手动新标题"
+        change["expected"] = row["name"]
+        self.assertFalse(apply())
+        self.assertEqual(row["name"], "手动新标题")
+
     def test_off(self):
         self.r["enabled"] = False
         self.assertFalse(self.hook())
@@ -403,7 +536,8 @@ class Titles(unittest.TestCase):
         payload = dict(id=self.s.tid, topic="问候", scope="", icon="❓")
         with mock_server(m), patch.object(m, "catalog", return_value=[dict(id="fast", efforts=[])]), \
                 patch.object(m, "_exec_codex_json", side_effect=[payload, [payload]]):
-            self.assertEqual(m.generate(dict(r, model="fast"), {"topic":"你好"}), "👋 闲聊｜问候")
+            parallel = dict(r, naming_mode="parallel", model="fast", effort="")
+            self.assertEqual(m.generate(parallel, {"topic":"你好"}), "👋 闲聊｜问候")
             result = m.suggest_batch(r, [{"id":self.s.tid}], "fast")
             self.assertEqual(result["suggestions"][0]["suggested"], "👋 闲聊｜问候")
 
@@ -892,7 +1026,7 @@ class Titles(unittest.TestCase):
 
     def test_settings_change_cancels_in_flight_request(self):
         r, path = self.async_job()
-        for changes in (dict(enabled=False), dict(model="", effort=""), dict(style="new style")):
+        for changes in (dict(enabled=False), dict(naming_mode="follow"), dict(style="new style")):
             def update(*args, **kw):
                 m.save(m.CONFIG, {**r, **changes})
                 kw["check"]()
@@ -946,7 +1080,7 @@ class Titles(unittest.TestCase):
             self.assertEqual(self.worker(r), {})
             generate.assert_not_called()
 
-    def test_auto_picks_terra_and_third_party_falls_back_to_inline(self):
+    def test_parallel_auto_uses_terra_or_provider_default(self):
         official_cfg = {"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}
         models = [
             {"id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "efforts": ["low", "medium"], "default": "medium", "isDefault": True},
@@ -959,7 +1093,7 @@ class Titles(unittest.TestCase):
                          ("gpt-6.2-sol", "low", False))
         self.assertEqual(m.rules({"model": "gpt-6.2-sol"})["effort"], "low")
 
-        # Third-party config/read detection -> auto resolves to Follow Chat (Track 1 inline)
+        # Auto chooses a model within the selected mode, including on other providers.
         def tp_call(method, **kw):
             if method == "config/read":
                 return {"config": {"model_provider": "openrouter", "model": "deepseek/deepseek-r1", "profiles": {"fast": {"model": "qwen/qwen3:32b"}}}}
@@ -968,19 +1102,35 @@ class Titles(unittest.TestCase):
         cfg = m.read_codex_config(self.s)
         self.assertTrue(cfg["is_third_party"])
         self.assertEqual([cm["id"] for cm in cfg["custom_models"]], ["deepseek/deepseek-r1", "qwen/qwen3:32b"])
-        self.assertEqual(m.pick_auto_model(models, cfg), ("", "", "", True))
+        self.assertEqual(m.pick_auto_model(models, cfg), ("deepseek/deepseek-r1", "deepseek/deepseek-r1", "", True))
 
         r_auto = m.rules()
         self.assertEqual(r_auto["model"], "auto")
         self.assertEqual(r_auto["effort"], "none")
-        self.assertEqual(m.resolve_effective_model(r_auto, models, cfg), ("", "", False))
+        self.assertEqual(r_auto["naming_mode"], "parallel")
+        self.assertEqual(m.resolve_effective_model(r_auto, models, cfg), ("deepseek/deepseek-r1", "", True))
+        self.assertEqual(m.resolve_effective_model(r_auto, models, dict(cfg, default_model="")), ("auto","",True))
         self.assertNotIn("none", m.merge_models(models, cfg)[2]["efforts"])
-        # Track 1 inline activates automatically on third-party under model="auto"
-        out = m.hook(self.s.event(), self.s, r_auto)
+        jobs = []
+        self.assertEqual(m.hook(self.s.event(), self.s, r_auto, launch=jobs.append), {})
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(m.read(m.state_path(self.s.tid))["track"], "early")
+        # Changing modes keeps the model preference without another model request.
+        self.s.advance()
+        follow = dict(r_auto, naming_mode="follow")
+        out = m.hook(self.s.event(), self.s, follow, launch=jobs.append)
         self.assertIn("hookSpecificOutput", out)
-        # Stop hook exits cleanly when auto resolves to Follow Chat on third-party
-        with patch.object(m, "catalog", return_value=models):
-            self.assertEqual(m.stop(self.s.event("Stop"), r_auto), {})
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(m.read(m.state_path(self.s.tid))["track"], "inline")
+        self.assertEqual(m.stop(self.s.event("Stop"), follow), {})
+
+    def test_follow_never_launches_saved_model_or_replays_after_switch(self):
+        r = m.rules(dict(naming_mode="follow", model="my-model", effort="high"))
+        with patch.object(m, "read_codex_config", side_effect=AssertionError):
+            self.assertIn("hookSpecificOutput", m.hook(self.s.event(), self.s, r, launch=self.fail))
+        self.assertEqual(m.resolve_effective_model(r, [], {}), ("", "", False))
+        self.assertFalse(m.prepare(self.s, dict(r, naming_mode="parallel"), self.s.tid, self.s.turn, self.fail)["ready"])
+        self.assertTrue(m.prepare(self.s, r, self.s.tid, self.s.turn, self.title)["ready"])
 
     def test_terra_effort_raw_and_merged_catalog(self):
         terra = dict(id="gpt-6.1-terra", name="Terra", efforts=["low", "high"], default="high")

@@ -112,10 +112,17 @@ def rules(overrides=None, *, strict_keys=None):
     if strict_keys and (overrides.keys() - base.keys() - {"statuses"}):
         raise ValueError("未知的标题配置项")
     filtered = {k: v for k, v in overrides.items() if k in base}
+    # Older versions encoded Follow in the model picker. Migrate on read only.
+    if filtered.get("model") == "":
+        if filtered.get("effort"):
+            raise ValueError("无效的推理强度")
+        filtered.setdefault("naming_mode", "follow")
+        filtered.pop("model")
+        filtered.pop("effort", None)
     r = {**base, **filtered}
     # The bundled effort is for Auto. Never leak it into a partial custom profile.
     if "effort" not in filtered and r["model"] not in ("auto", TERRA_MODEL):
-        r["effort"] = "low" if r["model"] else ""
+        r["effort"] = "low"
     r["template"] = strategies.normalize_template(r["template"])
     # Migrate old presets, including a saved inactive custom format, in memory only.
     if r["update_mode"] == "progress":
@@ -139,9 +146,11 @@ def rules(overrides=None, *, strict_keys=None):
         raise ValueError("命名策略无效")
     if r["update_mode"] not in ("first", "topic"):
         raise ValueError("请选择更新时机")
-    if not re.fullmatch(r"(?:auto|[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127})?", r["model"]):
+    if r["naming_mode"] not in ("parallel", "follow"):
+        raise ValueError("请选择并行模式或跟随模式 / Select Parallel or Follow")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}", r["model"]):
         raise ValueError("模型名称无效")
-    if not re.fullmatch(r"[a-z_]{0,24}", r["effort"]) or (r["model"] == "" and r["effort"]):
+    if not re.fullmatch(r"[a-z_]{0,24}", r["effort"]):
         raise ValueError("推理强度无效")
     if not isinstance(r["style"], str) or len(r["style"]) > 2000:
         raise ValueError("补充提示词需不超过 2000 字")
@@ -401,10 +410,11 @@ class Server:
         self.proc.stdout.close()
 
 
-def desktop(t, *, previously_written=False):
-    sources = ("user", None, "agent_created_thread") if previously_written else ("user", None)
+def desktop(t):
+    # create_thread opens an independent chat. Its initiating turn belongs
+    # to another chat, but it has no parent thread or attached agent.
     return (t.get("originator") == "Codex Desktop" and t.get("source") == "vscode"
-            and t.get("threadSource") in sources
+            and t.get("threadSource") in ("user", None, "agent_created_thread")
             and not any(t.get(k) for k in ("ephemeral", "parentThreadId", "attachedToThreadId",
                                             "forkedFromId", "agentRole")))
 
@@ -507,11 +517,36 @@ def parse_stamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def desktop_generated(tid, stamp):
+def creation_parent(thread, first_id=None):
+    """Identify the create_thread call's parent turn without reading chat messages."""
+    # Before the desktop index catches up, thread/read may omit threadSource.
+    if thread.get("threadSource") not in (None, "agent_created_thread") or not thread.get("path"):
+        return None
+    try:
+        with Path(thread["path"]).open("rb") as f:
+            meta = json.loads(f.readline(512 * 1024))
+            start = json.loads(f.readline(16 * 1024))
+        session = meta["payload"]
+        task = start["payload"]
+        if (meta["type"] != "session_meta" or session["id"] != thread["id"]
+                or session.get("thread_source") != "agent_created_thread"
+                or start["type"] != "event_msg" or task.get("type") != "task_started"
+                or (first_id and task["turn_id"] != first_id)):
+            return None
+        attribution = task["turn_attribution"]
+        if (attribution.get("turn_trigger") == "app_tool_create_thread"
+                and attribution["turn_id"] == task["turn_id"]):
+            return uid(attribution["parent_turn_id"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def _title_log_events(stamp, include_creation):
+    """Read only the relevant records within one second of the index write."""
     when = stamp.astimezone(timezone.utc)
     moments = [when + timedelta(seconds=n) for n in (-1, 0, 1)]
     prefixes = tuple(dt.strftime("%Y-%m-%dT%H:%M:%S").encode() for dt in moments)
-    writes, generations = [], []
     for day in {dt.strftime("%Y/%m/%d") for dt in moments}:
         logs = (log for root in (DESKTOP_LOGS, *OTHER_DESKTOP_LOGS)
                 for log in (root / day).glob("codex-desktop-*.log"))
@@ -524,23 +559,56 @@ def desktop_generated(tid, stamp):
                 for line in f:
                     if not line.startswith(prefixes):
                         continue
-                    generated = b"feature=thread_title " in line and b"ephemeral_generation_token_usage" in line
-                    written = b"method=thread/name/set " in line and b"[AppServerConnection]" in line
-                    if not generated and not written:
+                    if b"feature=thread_title " in line and b"ephemeral_generation_token_usage" in line:
+                        kind = "generated"
+                    elif b"[AppServerConnection]" in line and b"method=thread/name/set " in line:
+                        kind = "written"
+                    elif not include_creation:
+                        continue
+                    elif b"[host-app-server-manager] Conversation created " in line:
+                        kind = "created"
+                    elif b"[AppServerConnection]" in line and b"method=turn/start " in line:
+                        kind = "started"
+                    elif b"[electron-message-handler] Sending server response " in line and b"tool=create_thread " in line:
+                        kind = "returned"
+                    else:
                         continue
                     parts = line.decode("utf-8", errors="replace").split()
                     ts = parse_stamp(parts[0])
                     delta = (ts - when).total_seconds()
-                    if abs(delta) > 1:
-                        continue
-                    if generated and "status=success" in parts:
-                        generations.append((launch, delta))
-                    if written and "errorCode=null" in parts:
-                        writes.append((launch, delta, "conversationId=" + tid in parts))
-    target = [(run, delta) for run, delta, matches in writes if matches and abs(delta) <= .25]
-    if len(target) != 1:
+                    if abs(delta) <= 1:
+                        yield launch, delta, kind, parts
+
+
+def desktop_generated(tid, stamp, *, creator=None):
+    writes, generations = [], []
+    created, started, returned = [], [], []
+    for launch, delta, kind, parts in _title_log_events(stamp, bool(creator)):
+        matches = "conversationId=" + tid in parts
+        if kind == "generated" and "status=success" in parts:
+            generations.append((launch, delta))
+        elif kind == "written" and "errorCode=null" in parts:
+            writes.append((launch, delta, matches))
+        elif kind == "created" and matches:
+            created.append((launch, delta))
+        elif kind == "started" and matches and "errorCode=null" in parts:
+            started.append((launch, delta))
+        elif kind == "returned" and "success=true" in parts and "turnId=" + creator in parts:
+            returned.append((launch, delta))
+    target = [(run, delta) for run, delta, matches in writes if matches]
+    if len(target) != 1 or abs(target[0][1]) > .25:
         return False
     launch, delay = target[0]
+    # A supplied title is set between turn/start and the creator's successful
+    # return. Match both IDs in one app launch, even for adjacent creations.
+    if creator:
+        opened = [ts for run, ts in created if run == launch]
+        turns = [ts for run, ts in started if run == launch]
+        if (len(opened) == len(turns) == 1 and opened[0] <= turns[0] <= delay
+                and delay - turns[0] <= .25):
+            replies = [ts for run, ts in returned if run == launch and opened[0] <= ts <= delay + .1]
+            if len(replies) == 1 and replies[0] >= delay:
+                return True
     paired = [ts for run, ts in generations if run == launch]
     return (sum(run == launch for run, _, _ in writes) == 1
             and len(paired) == 1 and 0 <= delay - paired[0] <= 1)
@@ -567,12 +635,13 @@ def initial_turns(server, t):
     return []
 
 
-def may_adopt(server, tid, name, events):
+def may_adopt(server, thread, name, events):
     if not name:
         return not events
     if len(events) != 1 or events[0].get("thread_name") != name:
         return False
     try:
+        tid = thread["id"]
         stamp = parse_stamp(events[0]["updated_at"])
         first = server.oldest_turn(tid)
         if stamp.tzinfo is None or not first or not first.get("startedAt"):
@@ -584,7 +653,7 @@ def may_adopt(server, tid, name, events):
         end = first.get("completedAt")
         if stamp.timestamp() < start or (end is not None and stamp.timestamp() >= end + 1):
             return False
-        return desktop_generated(tid, stamp)
+        return desktop_generated(tid, stamp, creator=creation_parent(thread, first["id"]))
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return False
 
@@ -741,10 +810,10 @@ def _submit(server, r, tid, turn, cwd, prompt=""):
         if r["update_mode"] == "first" or (state.get("issued") and state.get("turn") == turn and not more_input):
             return {}
     else:
-        if not may_adopt(server, tid, name, events):
+        if not may_adopt(server, t, name, events):
             return {}
         resumed = bool(t and not first_turn(initial_turns(server, t), turn))
-    inline = not r["model"] or (r["model"] == "auto" and read_codex_config(server)["is_third_party"])
+    inline = r["naming_mode"] == "follow"
     pending = {
         "turn": turn,
         "candidate": name,
@@ -819,8 +888,10 @@ def _strip_json_fences(raw):
 
 def _exec_codex_json(model, effort, prompt, timeout=65, *, cli, allow_effort_fallback=False, check=None):
     base_args = [cli, "exec", "--ephemeral",
-                 "--skip-git-repo-check", "--sandbox", "read-only",
-                 "--model", model, "-c", 'web_search="disabled"']
+                 "--skip-git-repo-check", "--sandbox", "read-only", "-c", 'web_search="disabled"']
+    # A provider may only expose its default model through the CLI.
+    if model != "auto":
+        base_args.extend(["--model", model])
     for feature in ("hooks", "plugins", "apps", "shell_tool", "unified_exec", "multi_agent"):
         base_args.extend(["--disable", feature])
     deadline = time.monotonic() + runtime.remaining(timeout)
@@ -951,7 +1022,7 @@ def release_ticket(tid, ticket):
 
 def stop(event, r):
     # Never start a model or an app-server on the response completion path.
-    if (not r["enabled"] or not r["model"] or event.get("hook_event_name") != "Stop"
+    if (not r["enabled"] or r["naming_mode"] != "parallel" or event.get("hook_event_name") != "Stop"
             or event.get("stop_hook_active") or event.get("agent_id") or event.get("agent_type")):
         return {}
     path = state_path(event["session_id"])
@@ -998,7 +1069,7 @@ def stop(event, r):
 
 
 def early(event, server, r):
-    if (not r["enabled"] or not r["model"] or event.get("hook_event_name") != "UserPromptSubmit"
+    if (not r["enabled"] or r["naming_mode"] != "parallel" or event.get("hook_event_name") != "UserPromptSubmit"
             or event.get("agent_id") or event.get("agent_type")):
         return {}
     tid, turn = uid(event["session_id"]), uid(event["turn_id"])
@@ -1051,7 +1122,7 @@ def early(event, server, r):
         if time.monotonic() >= deadline:
             return {}
         time.sleep(POLL_SECONDS)
-    state, turn_data = claim
+    state, turn_data, thread = claim
     attempted = False
     system_seen = False
 
@@ -1067,12 +1138,16 @@ def early(event, server, r):
             if name_revision(events) != state["name_revision"]:
                 # A first-turn system title can arrive while our model runs.
                 if not state.get("candidate") and len(events) == 1:
+                    # Inference owns the app-server stream. Check local evidence
+                    # here and revalidate the actual first turn in prepare().
+                    creator = creation_parent(thread)
+                    stamp = parse_stamp(events[0]["updated_at"])
                     # The desktop log recording the name/set response can trail
                     # the index write. Give it a moment without holding a lock.
                     for attempt in range(6):
                         if read(path) != state or changed() or expired():
                             raise Superseded
-                        if desktop_generated(tid, parse_stamp(events[0]["updated_at"])):
+                        if desktop_generated(tid, stamp, creator=creator):
                             system_seen = True
                             return
                         if attempt < 5:
@@ -1156,7 +1231,7 @@ def _claim_turn(server, r, tid, turn, cwd, event, state):
     if managed:
         if r["update_mode"] == "first":
             return
-    elif not may_adopt(server, tid, name, events):
+    elif not may_adopt(server, t, name, events):
         return
     claim = dict(state, candidate=name, name_revision=name_revision(events), job=str(uuid4()))
     save(path, claim)
@@ -1167,7 +1242,7 @@ def _claim_turn(server, r, tid, turn, cwd, event, state):
         "request": request_snippet(t.get("preview")),
         "latestUserMessage": latest,
     }
-    return claim, turn_data
+    return claim, turn_data, t
 
 
 def _render_turn(r, fields, turn_data, cwd):
@@ -1190,6 +1265,9 @@ def prepare(server, r, tid, turn, title, *, expired=None):
     state = read(path) if path.exists() else {}
     if not r["enabled"] or state.get("turn") != uid(turn) or state.get("locked") or state.get("issued"):
         return {"ready": False}
+    # A delayed inline apply must never start a model after a mode switch.
+    if state.get("track") and state["track"] != ("inline" if r["naming_mode"] == "follow" else "early"):
+        return {"ready": False}
     turns = server.turns(tid)
     if not active_or_completed(turns, turn):
         return {"ready": False}
@@ -1199,7 +1277,7 @@ def prepare(server, r, tid, turn, title, *, expired=None):
     current = t.get("name")
     events = list(name_events(tid))
     if not state.get("candidate") and state.get("pending") and current:
-        if not may_adopt(server, tid, current, events):
+        if not may_adopt(server, t, current, events):
             return {"ready": False}
     elif name_changed(state, current, events):
         save(path, {"locked": True})
@@ -1257,7 +1335,7 @@ def written_state(issued, before, after):
 
 def write_verified(server, tid, expected, title, events=None, *, expired=None):
     row = server.thread(tid)
-    if (row["id"] != tid or row.get("name") != expected or
+    if (not desktop(row) or row["id"] != tid or row.get("name") != expected or
             (events is not None and list(name_events(tid)) != events)):
         raise RuntimeError("会话标题已变化，取消改名")
     # Last reversible point. Never roll back a write already sent to Codex.
@@ -1485,7 +1563,7 @@ def selected_context(server, items):
 def suggest_batch(r, items, model="", effort=""):
     if not isinstance(items, list) or not (1 <= len(items) <= 20):
         raise ValueError("每次可为 1 至 20 条会话生成建议")
-    chosen_model = model or r["model"]
+    chosen_model = model or (r["model"] if r["naming_mode"] == "parallel" else "")
     if not chosen_model:
         raise ValueError("请选择一个模型来批量生成标题建议")
     chosen_effort = effort if model else (effort or r["effort"])
@@ -1501,7 +1579,7 @@ def suggest_batch(r, items, model="", effort=""):
                 configured, strength, _ = resolve_effective_model(r, all_models, codex_cfg)
                 chosen_effort = strength if configured == model else target["namingEffort"]
         eff_model, eff_effort, is_custom = resolve_effective_model(
-            {**r, "model": chosen_model, "effort": chosen_effort}, all_models, codex_cfg,
+            {**r, "naming_mode": "parallel", "model": chosen_model, "effort": chosen_effort}, all_models, codex_cfg,
         )
         if not eff_model:
             eff_model = codex_cfg.get("default_model", "")
@@ -1706,7 +1784,10 @@ def merge_models(models, codex_cfg):
 
 def pick_auto_model(models, codex_cfg):
     if codex_cfg.get("is_third_party"):
-        return "", "", "", True
+        # Keep parallel generation on the configured provider. Its model
+        # catalog can include unrelated OpenAI models from other profiles.
+        model = codex_cfg.get("default_model") or ""
+        return model or "auto", model, "", True
     candidates = [m for m in models if not m.get("custom")]
     if not candidates:
         return "", "", "", False
@@ -1727,10 +1808,12 @@ def pick_auto_model(models, codex_cfg):
 
 def resolve_effective_model(r, models, codex_cfg):
     raw = r["model"]
-    if not raw:
+    if r["naming_mode"] == "follow":
         return "", "", False
     if raw == "auto":
-        mid, _, auto_eff, _ = pick_auto_model(models, codex_cfg)
+        mid, _, auto_eff, custom = pick_auto_model(models, codex_cfg)
+        if custom:
+            return mid, "" if r["effort"] == "none" else r["effort"], True
         if not mid:
             return "", "", False
         m = next((item for item in models if item["id"] == mid), None)
@@ -1763,7 +1846,7 @@ def generate(r, fields_or_project, topic=None, status=None):
         fields = dict(fields_or_project)
     else:
         fields = {"project": fields_or_project, "topic": topic}
-    if not r["model"]:
+    if r["naming_mode"] == "follow":
         return render(r, fields, strict_length=False)
     with Server(load_settings=True) as server:
         models, codex_cfg = server.models, server.config
@@ -1842,7 +1925,9 @@ def settings(request):
                 auto_id, auto_name, auto_eff, is_tp = pick_auto_model(models, codex_cfg)
                 defaults["effort"] = auto_eff
                 if current["model"] == "auto" and current["effort"] == "none":
-                    current["effort"] = resolve_effective_model(current, models, codex_cfg)[1]
+                    # Keep the parallel preference valid even when its controls are hidden.
+                    parallel = dict(current, naming_mode="parallel")
+                    current["effort"] = resolve_effective_model(parallel, models, codex_cfg)[1]
                 provider_info = {
                     "isThirdParty": is_tp,
                     "provider": codex_cfg["provider"] or codex_cfg["oss_provider"],
@@ -1866,9 +1951,11 @@ def settings(request):
     incoming = request["rules"]
     # Older panels cannot explicitly delete settings they do not know about.
     if action == "save" and isinstance(incoming, dict):
-        missing = {"custom_strategy", "content_icons", "wait_for_title"} - incoming.keys()
+        missing = {"custom_strategy", "content_icons", "wait_for_title", "naming_mode"} - incoming.keys()
         if missing:
             current = rules()
+            if "naming_mode" in missing and "model" in incoming and incoming["model"] != current["model"]:
+                missing.remove("naming_mode")
             incoming = {**incoming, **{key: current[key] for key in missing}}
     r = rules(incoming, strict_keys=True)
     if action == "sample":
@@ -1885,7 +1972,7 @@ def settings(request):
         return {"title": generate(r, seed)}
     # A format edit needs only a local write. Query Codex for a newly selected
     # explicit model or effort, never for the automatic or follow-chat modes.
-    if r["model"] not in ("", "auto"):
+    if r["naming_mode"] == "parallel" and r["model"] != "auto":
         previous = read(CONFIG) if CONFIG.exists() else {}
         if any(r[key] != previous.get(key) for key in ("model", "effort")):
             with Server(load_settings=True) as server:
@@ -1957,7 +2044,7 @@ def main():
     if args.cmd in ("hook", "worker", "stop", "apply") and not r["enabled"]:
         return {"ready": False} if args.cmd == "apply" else {}
     if args.cmd == "stop":
-        return stop(json.load(sys.stdin), r) if r["model"] else {}
+        return stop(json.load(sys.stdin), r) if r["naming_mode"] == "parallel" else {}
     if args.cmd == "rules":
         return {"path": str(CONFIG), "rules": r}
     if args.cmd in ("apply", "format"):
@@ -1983,7 +2070,7 @@ def main():
             if not active_or_completed(turns, args.turn):
                 return {"ready": False}
             fields["fallback_topic"] = latest
-        if r["model"] and not (r["model"] == "auto" and read_codex_config(server)["is_third_party"]):
+        if r["naming_mode"] == "parallel":
             return prepare(server, r, tid, args.turn, lambda: generate(r, fields))
         title = render(r, fields, strict_length=False)
         with thread_lock(tid):

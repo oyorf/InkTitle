@@ -29,6 +29,10 @@ if sys.argv[1] == "plugin":
     assert sys.argv[2:] == ["add", "--help"]
     sys.exit(int(mode == "no-plugin"))
 if sys.argv[1] == "exec":
+    if mode == "provider-default":
+        assert "--model" not in sys.argv and "auto" not in sys.argv
+    if mode == "provider-configured":
+        assert sys.argv[sys.argv.index("--model")+1] == "provider/demo"
     Path(sys.argv[sys.argv.index("-o")+1]).write_text('{"topic":"demo"}')
     sys.exit(0)
 assert sys.argv[1:] == ["app-server"]
@@ -150,6 +154,15 @@ class MacCLI(unittest.TestCase):
             server.call("thread/name/set", threadId=str(uuid4()), name="demo")
         self.assertEqual(self.calls(selected).count("thread/name/set"), 1)
         self.assertFalse(self.calls(spare))
+
+    def test_parallel_auto_uses_provider_model_or_cli_default(self):
+        for model, mode in (("", "provider-default"), ("provider/demo", "provider-configured")):
+            with self.subTest(model=model):
+                cli = self.add(mode)
+                cfg = dict(is_third_party=True, default_model=model, custom_models=[])
+                mid, effort, custom = titles.resolve_effective_model(titles.rules({}), [], cfg)
+                self.assertTrue(custom)
+                self.assertEqual(titles._exec_codex_json(mid, effort, "test", cli=str(cli)), {"topic": "demo"})
 
     def test_selected_cli_is_used_for_exec_and_forwarded_to_worker(self):
         old = self.add("hooks-list")

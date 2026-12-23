@@ -42,6 +42,10 @@ class Settings(unittest.TestCase):
 
     def test_read_and_model_and_strategy_switch(self):
         detail = self.call("settings.read")
+        self.assertEqual(detail["values"]["naming_mode"], "并行模式 / Parallel")
+        self.assertEqual(detail["schema"]["properties"]["naming_mode"]["enum"],
+                         ["并行模式 / Parallel", "跟随模式 / Follow"])
+        self.assertNotIn(panel.MODEL_DEFAULT, detail["schema"]["properties"]["model"]["enum"])
         self.assertEqual(detail["values"]["model"], panel.MODEL_AUTO_LABEL)
         self.assertEqual(detail["schema"]["properties"]["marker_mode"]["enum"], ["不显示 / Off", "简称 / Name"])
         self.assertIn("Demo Model", detail["schema"]["properties"]["model"]["enum"])
@@ -51,8 +55,32 @@ class Settings(unittest.TestCase):
         self.assertEqual(titles.rules()["effort"], "low")
         self.assertEqual(titles.rules()["strategy"], "status")
         self.assertEqual(titles.rules()["template"], "{icon} {topic}")
-        self.call("settings.update", set={"model": panel.MODEL_DEFAULT})
-        self.assertEqual(titles.rules()["effort"], "")
+        self.call("settings.update", set={"naming_mode": "跟随模式 / Follow"})
+        followed = self.call("ink_panel_load")["rules"]
+        self.assertEqual((followed["naming_mode"], followed["model"], followed["effort"]), ("follow","demo","low"))
+        self.assertNotIn("wait_for_title", str(self.call("settings.read")["layout"]))
+        self.call("settings.update", set={"naming_mode": "并行模式 / Parallel"})
+        restored = self.call("ink_panel_load")["rules"]
+        self.assertEqual(restored, dict(followed, naming_mode="parallel"))
+        self.assertIn("wait_for_title", str(self.call("settings.read")["layout"]))
+        self.call("settings.update", set={"model": panel.MODEL_DEFAULT})  # legacy native picker
+        self.assertEqual(titles.rules(), followed)
+
+    def test_mode_migration_is_read_only_and_older_panel_preserves_explicit_mode(self):
+        for legacy, mode in [({}, "parallel"), ({"model":"auto"}, "parallel"),
+                             ({"model":"demo"}, "parallel"), ({"model":"", "effort":""}, "follow")]:
+            titles.save(titles.CONFIG, legacy)
+            loaded = self.call("ink_panel_load")
+            self.assertEqual(loaded["rules"]["naming_mode"], mode)
+            self.assertEqual(loaded["defaults"]["naming_mode"], "parallel")
+            self.assertEqual(titles.read(titles.CONFIG), legacy)
+        current = loaded["rules"]
+        self.assertEqual(current["model"], "auto")
+        del current["naming_mode"]
+        self.call("ink_panel_save", rules=current, revision=loaded["revision"])
+        self.assertEqual(titles.rules()["naming_mode"], "follow")
+        for bad in ("auto", "", False, None):
+            self.assertRaises(ValueError, titles.rules, {"naming_mode": bad})
 
     def test_terra_off_available_selected_and_saved(self):
         models = [dict(id="gpt-6.1-terra", name="Terra", efforts=["low", "high"], default="low"),
@@ -228,7 +256,7 @@ class Settings(unittest.TestCase):
         self.assertNotIn('data-preview="true"', panel.html())
         self.assertIn('data-preview="true"', panel.html(True))
         self.assertNotIn("<script src=", panel.html())
-        legacy = panel.dispatch("resources/read", {"uri": "ui://ink-title/settings-1.3.5-native.html"})
+        legacy = panel.dispatch("resources/read", {"uri": "ui://ink-title/settings-1.3.6-native.html"})
         self.assertEqual(legacy["contents"][0]["text"], panel.html())
         self.assertRaises(panel.RpcError, panel.dispatch, "resources/read", {"uri": "other"})
         # Optional arguments for scan / projects work cleanly

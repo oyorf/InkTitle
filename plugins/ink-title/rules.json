@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "naming_mode": "parallel",
   "wait_for_title": true,
   "ui_lang": "auto",
   "title_lang": "auto",
