@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "plugins/ink-title"))
 import strategies
 import titles as m
-from title_fixture import desktop_pair
+from title_fixture import desktop_pair, mock_server
 
 
 # Synthetic time window and UUIDv7 for the desktop log matching tests.
@@ -21,6 +21,10 @@ EARLY_TURN = str(UUID(int=(((START * 1000) + 500) << 80) | (7 << 76) | (2 << 62)
 
 
 class Mock:
+    cli = "/mock/codex"
+    models = property(lambda self: m.catalog(self))
+    config = property(lambda self: m.read_codex_config(self))
+
     def __init__(self):
         self.tid, self.turn = str(uuid4()), str(uuid4())
         self.t = dict(id=self.tid, originator="Codex Desktop", source="vscode", threadSource="user",
@@ -397,7 +401,7 @@ class Titles(unittest.TestCase):
             m.save(m.CONFIG, r)
             self.assertEqual(m.main()["title"], "👋 闲聊｜问候")
         payload = dict(id=self.s.tid, topic="问候", scope="", icon="❓")
-        with patch.object(m, "Server"), patch.object(m, "catalog", return_value=[dict(id="fast", efforts=[])]), \
+        with mock_server(m), patch.object(m, "catalog", return_value=[dict(id="fast", efforts=[])]), \
                 patch.object(m, "_exec_codex_json", side_effect=[payload, [payload]]):
             self.assertEqual(m.generate(dict(r, model="fast"), {"topic":"你好"}), "👋 闲聊｜问候")
             result = m.suggest_batch(r, [{"id":self.s.tid}], "fast")
@@ -413,7 +417,7 @@ class Titles(unittest.TestCase):
     def test_content_icon_for_sample_and_organize(self):
         r = m.rules(dict(template="{content_icon} {topic}", model="fast-model", effort=""))
         payload = dict(id=self.s.tid, icon="✍️", topic="发布文案", status="待确认")
-        with patch.object(m, "Server"), patch.object(m, "catalog", return_value=[dict(id="fast-model", efforts=[])]), \
+        with mock_server(m), patch.object(m, "catalog", return_value=[dict(id="fast-model", efforts=[])]), \
                 patch.object(m, "_exec_codex_json", side_effect=[payload, [payload]]):
             self.assertEqual(m.generate(r, {"topic":"写一篇文案"}), "✍️ 发布文案")
             result = m.suggest_batch(r, [{"id":self.s.tid}], "fast-model")
@@ -1006,7 +1010,7 @@ class Titles(unittest.TestCase):
     def test_terra_sample_and_organizer_use_selected_effort(self):
         terra = dict(id="gpt-6.1-terra", name="Terra", efforts=["low"], default="low")
         payload = dict(id=self.s.tid, topic="面板调整")
-        with patch.object(m, "Server"), patch.object(m, "catalog", return_value=[terra]), \
+        with mock_server(m), patch.object(m, "catalog", return_value=[terra]), \
                 patch.object(m, "read_codex_config", return_value={"is_third_party": False}), \
                 patch.object(m, "_exec_codex_json") as run:
             for effort in ("none", "low", ""):
@@ -1056,7 +1060,7 @@ class Titles(unittest.TestCase):
         self.assertEqual(len(scanned), 1)
         self.assertEqual(scanned[0]["lockState"], "protected")
 
-        with patch.object(m, "Server") as factory, \
+        with mock_server(m) as factory, \
              patch.object(m, "catalog", return_value=[dict(id="fast-model", efforts=[])]), \
              patch.object(m, "_exec_codex_json", return_value=[{
                  "id": self.s.tid, "topic": "重构面板", "scope": "UI", "project": "工具", "status": "已完成", "reason": "已完成面板改造"
@@ -1227,7 +1231,7 @@ class Titles(unittest.TestCase):
             proc.wait = lambda: 0
             return proc
 
-        with patch.object(m, "Server"), \
+        with mock_server(m), \
              patch.object(m, "catalog", return_value=[dict(id="test-model", efforts=["low"], default="low")]), \
              patch.object(m, "read_codex_config", return_value={"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}), \
              patch.object(m.subprocess, "Popen", side_effect=fake_popen):

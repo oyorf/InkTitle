@@ -60,7 +60,7 @@ function lock(value) {
   $('enabled').disabled = !state || busy || autosave.toggling;
   $('showLocked').disabled = $('reset').disabled = !state || busy;
   $('retrySave').disabled = $('readLatest').disabled = busy || markers.editingNow();
-  $('langToggle').disabled = $('reload').disabled = $('recheck').disabled = busy || markers.editingNow();
+  $('langToggle').disabled = $('reload').disabled = $('recheck').disabled = $('cliRetry').disabled = busy || markers.editingNow();
   $('sample').disabled = busy;
   organizer.controls();
   sidebarSync.render();
@@ -113,6 +113,7 @@ function applyI18n() {
     el.textContent = val;
   }
   if (state) {
+    renderCliWarning();
     renderTrust();
     markers.renderList();
     renderStrategyCards();
@@ -129,10 +130,25 @@ function showHookHelp(open) {
   $('help').hidden = !open;
 }
 
+function renderCliWarning() {
+  $('cliWarning').hidden = !state.warning;
+  text('cliMessage', (uiLang === 'en' && state.warningEn) || state.warning || '');
+  const issues = state.cliIssues || [];
+  $('cliDetails').hidden = !issues.length;
+  if (!issues.length) $('cliDetails').open = false;
+  const labels = dict().cli;
+  $('cliAttempts').replaceChildren(...issues.map(({source, version, code, api}) => {
+    const item = document.createElement('li');
+    item.textContent = [source === 'Desktop' ? labels.desktop : source, version, labels[code], api]
+      .filter(Boolean).join(' · ');
+    return item;
+  }));
+}
+
 function renderTrust() {
   if (!state) return;
   const enabled = state.rules.enabled;
-  const issue = enabled && !['managed', 'trusted'].includes(state.trust);
+  const issue = enabled && !['managed', 'trusted', 'unknown'].includes(state.trust);
   if (!autosave.toggling) $('enabled').checked = enabled;
   $('hookState').hidden = !issue;
   $('reload').hidden = issue;
@@ -1174,7 +1190,7 @@ async function load(discard = false) {
     fill(state.rules);
     populateOrganizeModels();
     applyI18n();
-    statusMsg(state.warning || '', !!state.warning);
+    statusMsg();
     sidebarSync.check();
   } catch (e) {
     statusMsg(e.message, true);
@@ -1487,9 +1503,10 @@ $('waitRow').onkeydown = e => {
 $('sample').onclick = testTitle;
 $('reload').onclick = () => load();
 $('hookState').onclick = () => showHookHelp($('help').hidden);
-$('recheck').onclick = async () => {
+$('cliRetry').onclick = $('recheck').onclick = async () => {
   await load();
-  ($('hookState').hidden ? $('reload') : $('hookState')).focus({preventScroll: true});
+  const target = !$('cliWarning').hidden ? $('cliRetry') : $('hookState').hidden ? $('reload') : $('hookState');
+  target.focus({preventScroll: true});
 };
 document.querySelector('header').addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('help').hidden) {

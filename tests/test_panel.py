@@ -4,6 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from title_fixture import mock_server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins/ink-title"))
 import panel
@@ -19,7 +20,7 @@ class Settings(unittest.TestCase):
         location = patch.multiple(titles, HOME=home, DATA=data, CONFIG=data / "rules.json", LEGACY_DATA=home / "thread-titles")
         location.start()
         self.addCleanup(location.stop)
-        server = patch.object(titles, "Server")
+        server = mock_server(titles)
         instance = server.start().return_value.__enter__.return_value
         self.server = instance
         self.addCleanup(server.stop)
@@ -29,8 +30,8 @@ class Settings(unittest.TestCase):
             dict(pluginId=titles.PLUGIN_ID, eventName="userPromptSubmit", enabled=True, trustStatus="trusted"),
             dict(pluginId=titles.PLUGIN_ID, eventName="stop", enabled=True, trustStatus="trusted"),
         ]
+        instance.hooks = self.hooks
         instance.call.side_effect = lambda method, **kw: {
-            "hooks/list": dict(data=[dict(hooks=self.hooks)]),
             "model/list": dict(data=[catalog]),
             "config/read": dict(config=dict(model_provider=None, oss_provider=None, model="demo", profiles={})),
             "thread/list": dict(data=[]),
@@ -227,6 +228,8 @@ class Settings(unittest.TestCase):
         self.assertNotIn('data-preview="true"', panel.html())
         self.assertIn('data-preview="true"', panel.html(True))
         self.assertNotIn("<script src=", panel.html())
+        legacy = panel.dispatch("resources/read", {"uri": "ui://ink-title/settings-1.3.5-native.html"})
+        self.assertEqual(legacy["contents"][0]["text"], panel.html())
         self.assertRaises(panel.RpcError, panel.dispatch, "resources/read", {"uri": "other"})
         # Optional arguments for scan / projects work cleanly
         self.assertEqual(self.call("ink_panel_projects"), {"projects": []})

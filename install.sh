@@ -1,10 +1,8 @@
 #!/bin/zsh
 set -eu
 cd "${0:A:h}"
-export PATH="$HOME/.local/bin:$PATH"
-
-if ! command -v codex >/dev/null || ! codex plugin add --help >/dev/null; then
-  print -u2 'Install or update the Codex CLI first. InkTitle requires the codex plugin add command.'
+if (( $# > 1 )) || [[ $# == 1 && "${1:-}" != --check ]]; then
+  print -u2 'Usage: zsh install.sh [--check]'
   exit 1
 fi
 # The hooks use the system Python. The settings server uses python3 on PATH.
@@ -15,8 +13,13 @@ for interpreter in /usr/bin/python3 python3; do
   fi
 done
 
-codex plugin marketplace add "$PWD"
-codex plugin add ink-title@ink-title
+cli=$(/usr/bin/python3 -I -B plugins/ink-title/titles.py install-cli)
+if [[ "${1:-}" == --check ]]; then
+  print -r -- "$cli"
+  exit 0
+fi
+"$cli" plugin marketplace add "$PWD"
+"$cli" plugin add ink-title@ink-title
 
 print 'InkTitle installed. Keep this folder in place. Restart Codex and start a new chat.'
 print 'For automatic naming, review UserPromptSubmit and Stop under Settings > Hooks.'

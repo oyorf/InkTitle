@@ -1,6 +1,16 @@
-"""An isolated pair of Desktop generation and name-write logs. No real conversation data."""
+"""Isolated Codex fixtures. No real conversation data."""
 from datetime import datetime, timedelta
 from uuid import uuid4
+
+
+def mock_server(titles):
+    """Populate the connection's startup snapshot using each test's patched catalog."""
+    from unittest.mock import MagicMock, PropertyMock, patch
+    connection = MagicMock()
+    server = connection.__enter__.return_value
+    type(server).config = PropertyMock(side_effect=lambda: titles.read_codex_config(server))
+    type(server).models = PropertyMock(side_effect=lambda: titles.catalog(server))
+    return patch.object(titles, "Server", return_value=connection)
 
 
 def desktop_pair(root, tid, stamp, *, delay_ms=6, other_launch=False, launch=None):

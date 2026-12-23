@@ -72,7 +72,7 @@ def main():
     args = parser.parse_args()
     if not runtime.WINDOWS or sys.version_info < (3, 9):
         raise RuntimeError("Native Windows and Python 3.9+ are required.")
-    cli = runtime.codex()
+    cli = runtime.windows_cli()
     subprocess.run([cli, "--version"], check=True, timeout=15)
     print("Python", sys.version.split()[0])
     if args.check:

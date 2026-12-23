@@ -76,7 +76,7 @@ function request(method, params = {}) {
       id:'00000000-0000-4000-8000-' + String(i+300).padStart(12,'0'), name:'Chat ' + i}));
     let generated, applied, failSuggest = false, failOne = false;
     let saveCount = 0, rejectSave = false, blockSave = null;
-    let rejectToggle = false, hookTrust = 'trusted';
+    let rejectToggle = false, hookTrust = 'trusted', cliDown = false;
     let stale = [], retry = [], syncRequest = null, sends = 0, retries = 0;
     await page.exposeFunction('sendSync', async params => {
       assert.equal(params.role, 'user');
@@ -131,6 +131,13 @@ function request(method, params = {}) {
             { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: ['none', 'low', 'high'], default: 'low', namingEffort: 'none' },
             { id: 'demo-fast', name: 'Demo Fast', efforts: ['low', 'high'], default: 'low' },
           ],
+        });
+        if (cliDown) Object.assign(result.structuredContent, {
+          trust:'unknown', hooks:[], models:[],
+          warning:'Codex CLI 的签名证书已被吊销，请更新桌面端或 CLI。',
+          warningEn:'The Codex CLI signing certificate was revoked. Update the desktop app or CLI.',
+          cliIssues:[{source:'Homebrew',version:'0.107.0',code:'revoked'},
+            {source:'PATH',version:'0.119.0',code:'unsupported',api:'hooks/list'}],
         });
         return result;
       }
@@ -852,6 +859,27 @@ function request(method, params = {}) {
     };
     assert(await field('#hookState').isHidden() && await field('#help').isHidden());
     await headerShot('header-on');
+    cliDown = true;
+    await click('#reload');
+    await field('#cliMessage').getByText(/证书已被吊销/).waitFor();
+    assert(await field('#hookState').isHidden() && await field('#reload').isVisible());
+    await click('#cliDetails summary');
+    assert.match(await field('#cliAttempts').innerText(), /Homebrew · 0.107.0 · 签名证书已吊销/);
+    assert.match(await field('#cliAttempts').innerText(), /0.119.0 · 接口不兼容 · hooks\/list/);
+    await page.setViewportSize({width:320,height:600});
+    await headerFits();
+    await fits();
+    await shot('cli-warning');
+    await click('#langToggle');
+    assert.match(await field('#cliMessage').innerText(), /signing certificate was revoked/);
+    assert.match(await field('#cliAttempts').innerText(), /Incompatible interface/);
+    await fits();
+    await click('#langToggle');
+    cliDown = false;
+    await click('#cliRetry');
+    await field('#cliWarning').waitFor({state:'hidden'});
+    assert.equal(await field('#cliAttempts li').count(), 0);
+    console.log('PASS  CLI diagnostics, narrow layout, language switch and successful retry');
     hookTrust = 'modified';
     await click('#reload');
     await field('#hookState').getByText('待审核').waitFor();

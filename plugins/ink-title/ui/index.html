@@ -49,6 +49,16 @@
     <span id="hookHelp"></span>
     <button id="recheck" class="link-btn" type="button" data-i18n="recheck"></button>
   </div>
+  <div class="wrap" id="cliWarning" hidden>
+    <div class="line">
+      <span id="cliMessage" role="alert"></span>
+      <button id="cliRetry" class="link-btn" type="button" data-i18n="recheck"></button>
+    </div>
+    <details id="cliDetails">
+      <summary data-i18n="cli.details"></summary>
+      <ul id="cliAttempts"></ul>
+    </details>
+  </div>
   <p class="wrap error" id="masterError" role="alert" hidden></p>
   <div id="saveError" class="wrap" hidden>
     <span class="error" id="saveReason" role="alert"></span>

@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import shutil
 import time
 import subprocess
 import sys
@@ -34,9 +33,28 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     import titles as m
     import panel
     assert m.HOME == home and m.DATA.parent == home and root in m.DESKTOP_LOGS.parents
-    run(m.runtime.codex(), "plugin", "marketplace", "add", str(repo), "--json")
-    plugin = run(m.runtime.codex(), "plugin", "add", "ink-title@ink-title", "--json")
-    installed = Path(plugin["installedPath"]).resolve()
+    cli = m.install_cli()
+    bundled = sys.platform == "darwin" and ".app/Contents/Resources/" in cli
+    if bundled:
+        # Reproduce a stale terminal CLI taking precedence over a healthy app.
+        stale = root / ".local/bin/codex"
+        stale.parent.mkdir(parents=True)
+        stale.write_text('#!/bin/sh\n/usr/bin/touch "$HOME/stale-was-run"\nexit 1\n')
+        stale.chmod(0o700)
+        os.environ["PATH"] = str(stale.parent) + os.pathsep + os.environ["PATH"]
+        if cli.startswith(("/Applications/ChatGPT.app/", "/Applications/Codex.app/")):
+            os.environ.pop("CODEX_APP_RUNTIME_CLI_PATH", None)
+        checked = subprocess.check_output(["/bin/zsh", "install.sh", "--check"], cwd=repo,
+                                          text=True, timeout=20).strip()
+        assert Path(checked).samefile(cli) and not (home / "plugins").exists()
+        subprocess.run(["/bin/zsh", "install.sh"], cwd=repo, check=True, timeout=60, stdout=subprocess.DEVNULL)
+        plugin, = [p for p in run(cli, "plugin", "list", "--json")["installed"] if p["pluginId"] == m.PLUGIN_ID]
+        assert plugin["enabled"] and plugin["version"] == m.VERSION
+        installed = home / "plugins/cache/ink-title/ink-title" / m.VERSION
+    else:
+        run(cli, "plugin", "marketplace", "add", str(repo), "--json")
+        plugin = run(cli, "plugin", "add", "ink-title@ink-title", "--json")
+        installed = Path(plugin["installedPath"]).resolve()
     assert home in installed.parents
 
     with m.Server() as server:
@@ -253,11 +271,13 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     print("PASS  batch organizer skips a locked chat and verifies a selected title across app servers")
 
     if sys.platform == "darwin":
+        if bundled:
+            assert not (root / "stale-was-run").exists()
+            print("PASS  installer, MCP, hooks and batch organizer skipped the broken terminal CLI")
         # Use the installed commands and real app-server in the isolated HOME.
         # Route only model calls to a slow, observable local process.
-        real = shutil.which("codex")
         shim = root / ".local/bin/codex"
-        shim.parent.mkdir(parents=True)
+        shim.parent.mkdir(parents=True, exist_ok=True)
         shim.write_text("""#!/usr/bin/python3 -I
 import json, os, subprocess, sys, threading
 from pathlib import Path
@@ -307,8 +327,9 @@ real.stdin.close()
 real.wait()
 """)
         shim.chmod(0o700)
-        assert real and Path(m.runtime.codex()) == shim
-        os.environ["INK_TEST_CLI"] = real
+        os.environ.update(INK_TEST_CLI=cli, CODEX_APP_RUNTIME_CLI_PATH=str(shim))
+        with m.Server() as server:
+            assert server.cli == str(shim)
         m.save(m.CONFIG, {"model": "auto", "update_mode": "topic", "template": "{scope}｜{topic}"})
         tid = str(uuid4())
         os.environ["CODEX_THREAD_ID"] = tid

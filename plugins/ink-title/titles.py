@@ -196,23 +196,104 @@ def uid(value):
     return value
 
 
+class UnsupportedAPI(RuntimeError):
+    pass
+
+
 class Server:
+    def __init__(self, *, install_home=None, load_settings=False):
+        self.install_home = install_home
+        self.load_settings = load_settings
+
     def __enter__(self):
+        # Only try another executable during read-only startup. Never replay
+        # thread writes, model requests, or marketplace changes on another CLI.
+        issues = []
+        failed = []
+        budget = runtime.remaining(10)
+        until = time.monotonic() + budget
+        for source, cli in runtime.codex_candidates():
+            left = until - time.monotonic()
+            if left < .15:
+                break
+            self.cli = cli
+            self.proc = self.watchdog = None
+            self.api = self.version = ""
+            try:
+                self._open(min(1 if budget <= 3 else 4, left))
+                return self
+            except PermissionError:
+                code = "permission"
+            except (TimeoutError, subprocess.TimeoutExpired):
+                code = "timeout"
+            except UnsupportedAPI:
+                code = "unsupported"
+            except (OSError, RuntimeError):
+                code = "status" if self.api else "launch"
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                code = "unsupported" if self.api else "launch"
+            except BaseException:
+                self.__exit__()
+                raise
+            self.__exit__()
+            issue = runtime.cli_issue(cli, source, code, self.version, self.api)
+            issues.append(issue)
+            if code == "launch" and budget > 3:
+                failed.append((issue, self.cli))
+
+        # Certificate assessment is only useful for diagnostics. Don't delay
+        # a working fallback or spend the prompt hook's small time budget on it.
+        for issue, cli in failed:
+            if until - time.monotonic() < 1:
+                break
+            issue["code"] = runtime.startup_issue(cli)
+        raise runtime.CLIUnavailable(issues)
+
+    def _open(self, budget):
+        mac = sys.platform == "darwin"
+        env = None
+        until = time.monotonic() + budget
+        if self.install_home is not None:
+            env = dict(os.environ, CODEX_HOME=self.install_home, HOME=self.install_home)
         self.proc = subprocess.Popen(
-            [runtime.codex(), "app-server"],
+            [self.cli, "app-server"],
             cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding="utf-8", **runtime.NO_WINDOW,
+            text=True, encoding="utf-8", env=env, start_new_session=mac, **runtime.NO_WINDOW,
         )
         self.watchdog = runtime.server_watchdog(self.proc)
         self.seq = 0
-        try:
-            self.call("initialize", clientInfo={"name": "ink_title", "version": VERSION},
-                      capabilities={"experimentalApi": True})
+        with runtime.startup_timeout(self.proc, budget):
+            hello = self.call("initialize", clientInfo={"name": "ink_title", "version": VERSION},
+                              capabilities={"experimentalApi": True})
+            self.version = runtime.cli_version(hello.get("userAgent", ""))
             self.send({"method": "initialized"})
-            return self
-        except BaseException:
-            self.__exit__()
-            raise
+            if mac or self.load_settings:
+                self.api = "hooks/list"
+                self.hooks = self.call(self.api, cwds=[self.install_home or str(Path.home())])["data"][0]["hooks"]
+                if not isinstance(self.hooks, list):
+                    raise UnsupportedAPI(self.api)
+            if mac:
+                self.api = "thread/turns/list"
+                # An absent thread proves dispatch without reading a real chat.
+                try:
+                    if not isinstance(self.turns(str(UUID(int=0)), limit=1), list):
+                        raise UnsupportedAPI(self.api)
+                except RuntimeError as exc:
+                    if not any(s in str(exc).lower() for s in ("thread not loaded", "thread not found",
+                                                              "no rollout", "not materialized")):
+                        raise
+            if self.load_settings:
+                self.api = "config/read"
+                self.config = read_codex_config(self, strict=True)
+                self.api = "model/list"
+                self.models = catalog(self)
+        if self.install_home is not None:
+            self.api = "plugin add"
+            check = subprocess.run([self.cli, "plugin", "add", "--help"], env=env,
+                                   timeout=max(.01, until - time.monotonic()),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if check.returncode:
+                raise UnsupportedAPI(self.api)
 
     def send(self, body):
         print(dump(body), file=self.proc.stdin, flush=True)
@@ -225,7 +306,11 @@ class Server:
             if value.get("id") != self.seq or "method" in value:
                 continue
             if "error" in value:
-                raise RuntimeError(method + " " + value["error"]["message"])
+                error = value["error"]
+                message = error["message"]
+                if error.get("code") == -32601 or "unknown variant" in message.lower():
+                    raise UnsupportedAPI(method)
+                raise RuntimeError(method + " " + message)
             return value["result"]
         raise RuntimeError("Codex app-server 已退出")
 
@@ -300,6 +385,8 @@ class Server:
         return rows[0] if rows else None
 
     def __exit__(self, *_):
+        if self.proc is None:
+            return
         if self.watchdog:
             self.watchdog.cancel()
         try:
@@ -568,16 +655,19 @@ def request_snippet(text, limit=240):
     return text[:limit]
 
 
-def launch_worker(event):
+def launch_worker(event, cli=None):
     # A detached worker must not inherit the hook's output pipes. Pass only
     # the current request over stdin, never in process arguments or on disk.
     payload = {key: event.get(key) for key in ("hook_event_name", "cwd", "session_id", "turn_id", "ticket")}
     payload["prompt"] = request_snippet(event.get("prompt"))
+    env = {k: v for k, v in os.environ.items() if k not in ("CODEX_THREAD_ID", "CODEX_TURN_ID")}
+    if cli and sys.platform == "darwin":
+        env["CODEX_APP_RUNTIME_CLI_PATH"] = cli
     proc = subprocess.Popen(
         [sys.executable, "-I", "-B", "-X", "utf8", str(ROOT / "titles.py"), "worker"],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=not runtime.WINDOWS, cwd=ROOT, **runtime.NO_WINDOW,
-        env={k: v for k, v in os.environ.items() if k not in ("CODEX_THREAD_ID", "CODEX_TURN_ID")},
+        env=env,
     )
     with proc.stdin:
         proc.stdin.write(dump(payload).encode("utf-8"))
@@ -727,8 +817,8 @@ def _strip_json_fences(raw):
     return text.strip()
 
 
-def _exec_codex_json(model, effort, prompt, timeout=65, *, allow_effort_fallback=False, check=None):
-    base_args = [runtime.codex(), "exec", "--ephemeral",
+def _exec_codex_json(model, effort, prompt, timeout=65, *, cli, allow_effort_fallback=False, check=None):
+    base_args = [cli, "exec", "--ephemeral",
                  "--skip-git-repo-check", "--sandbox", "read-only",
                  "--model", model, "-c", 'web_search="disabled"']
     for feature in ("hooks", "plugins", "apps", "shell_tool", "unified_exec", "multi_agent"):
@@ -820,7 +910,7 @@ def generate_turn_fields(r, turn_data, *, server, model, effort, timeout=13,
     if allow_effort_fallback:
         # Custom providers may lack structured output and use an alternate effort scale.
         data = _exec_codex_json(model, effort, instructions + "\n" + title_schema(used, should_update="boolean")
-                                + "\n" + prompt, timeout=timeout, allow_effort_fallback=True, check=check)
+                                + "\n" + prompt, cli=server.cli, timeout=timeout, allow_effort_fallback=True, check=check)
     else:
         data = server.infer(model, effort, instructions, prompt, schema, timeout, check)
     # Keep the update decision strict. Missing descriptive fields are repaired locally.
@@ -942,8 +1032,7 @@ def early(event, server, r):
 
     if expired():
         return {}
-    models = catalog(server)
-    codex_cfg = read_codex_config(server)
+    models, codex_cfg = server.models, server.config
     eff_model, eff_effort, is_custom = resolve_effective_model(r, models, codex_cfg)
     if not eff_model:
         return {}
@@ -1401,10 +1490,9 @@ def suggest_batch(r, items, model="", effort=""):
         raise ValueError("请选择一个模型来批量生成标题建议")
     chosen_effort = effort if model else (effort or r["effort"])
     items = [dict(item) for item in items]
-    with Server() as server:
+    with Server(load_settings=True) as server:
         selected_context(server, items)
-        models = catalog(server)
-        codex_cfg = read_codex_config(server)
+        models, codex_cfg = server.models, server.config
         all_models = merge_models(models, codex_cfg)
         # The organizer picks a model but has no separate effort selector.
         if model == TERRA_MODEL and not effort:
@@ -1443,7 +1531,7 @@ def suggest_batch(r, items, model="", effort=""):
         + dump({"rules": rules_info, "items": compact_items})
     )
     raw_list = _exec_codex_json(
-        eff_model, eff_effort, prompt, timeout=80,
+        eff_model, eff_effort, prompt, cli=server.cli, timeout=80,
         allow_effort_fallback=is_custom or codex_cfg["is_third_party"],
     )
     if not isinstance(raw_list, list):
@@ -1537,11 +1625,13 @@ def catalog(server):
             return models
 
 
-def read_codex_config(server):
+def read_codex_config(server, *, strict=False):
     empty = {"is_third_party": False, "provider": "", "oss_provider": "", "default_model": "", "custom_models": []}
     try:
         res = server.call("config/read")
     except (RuntimeError, KeyError, TypeError, AttributeError):
+        if strict:
+            raise
         return empty
     cfg = (res or {}).get("config") or {}
     if not isinstance(cfg, dict):
@@ -1675,9 +1765,8 @@ def generate(r, fields_or_project, topic=None, status=None):
         fields = {"project": fields_or_project, "topic": topic}
     if not r["model"]:
         return render(r, fields, strict_length=False)
-    with Server() as server:
-        models = catalog(server)
-        codex_cfg = read_codex_config(server)
+    with Server(load_settings=True) as server:
+        models, codex_cfg = server.models, server.config
         all_models = merge_models(models, codex_cfg)
         check_model(r, all_models, codex_cfg)
         eff_model, eff_effort, is_custom = resolve_effective_model(r, all_models, codex_cfg)
@@ -1692,7 +1781,7 @@ def generate(r, fields_or_project, topic=None, status=None):
         + dump({"rules": rules_info, "seed": {k: v for k, v in fields.items() if k != "marker_key"}})
     )
     out = _exec_codex_json(
-        eff_model, eff_effort, prompt,
+        eff_model, eff_effort, prompt, cli=server.cli,
         allow_effort_fallback=is_custom or codex_cfg["is_third_party"],
     )
     merged = {
@@ -1732,7 +1821,7 @@ def settings(request):
         version = revision()
         defaults = rules({}, strict_keys=False)
         current = rules()
-        hooks, models, warning = [], [], ""
+        hooks, models, warning, warning_en, issues = [], [], "", "", []
         provider_info = {
             "isThirdParty": False,
             "provider": "",
@@ -1741,16 +1830,15 @@ def settings(request):
             "autoResolvedEffort": "",
         }
         try:
-            with Server() as server:
-                info = server.call("hooks/list", cwds=[str(Path.home())])["data"][0]
-                for h in info["hooks"]:
+            with Server(load_settings=True) as server:
+                for h in server.hooks:
                     if h.get("pluginId") == PLUGIN_ID:
                         hooks.append({
                             "event": h["eventName"],
                             "trust": h["trustStatus"] if h["enabled"] else "disabled",
                         })
-                codex_cfg = read_codex_config(server)
-                models = merge_models(catalog(server), codex_cfg)
+                codex_cfg = server.config
+                models = merge_models(server.models, codex_cfg)
                 auto_id, auto_name, auto_eff, is_tp = pick_auto_model(models, codex_cfg)
                 defaults["effort"] = auto_eff
                 if current["model"] == "auto" and current["effort"] == "none":
@@ -1762,14 +1850,16 @@ def settings(request):
                     "autoResolvedName": auto_name,
                     "autoResolvedEffort": auto_eff,
                 }
-        except (RuntimeError, OSError):
-            warning = "暂时无法获取 Codex 状态，请稍后刷新"
+        except runtime.CLIUnavailable as exc:
+            warning, warning_en, issues = exc.zh, exc.en, exc.issues
+        except (RuntimeError, OSError, ValueError, KeyError, IndexError, AttributeError, TypeError):
+            warning, warning_en = runtime.CLI_MESSAGES["status"]
         return dict(
             rules=current, defaults=defaults, models=models, platform=sys.platform,
             providerInfo=provider_info,
-            trust=_aggregate_trust(hooks), hooks=hooks,
+            trust="unknown" if warning and not hooks else _aggregate_trust(hooks), hooks=hooks,
             strategies=strategies.STRATEGIES, sampleThreads=strategies.SAMPLE_THREADS,
-            revision=version, warning=warning,
+            revision=version, warning=warning, warningEn=warning_en, cliIssues=issues,
         )
     if action not in ("save", "sample"):
         raise ValueError("无效的操作")
@@ -1798,9 +1888,8 @@ def settings(request):
     if r["model"] not in ("", "auto"):
         previous = read(CONFIG) if CONFIG.exists() else {}
         if any(r[key] != previous.get(key) for key in ("model", "effort")):
-            with Server() as server:
-                codex_cfg = read_codex_config(server)
-                check_model(r, merge_models(catalog(server), codex_cfg), codex_cfg)
+            with Server(load_settings=True) as server:
+                check_model(r, merge_models(server.models, server.config), server.config)
     if request["revision"] != revision():
         raise ValueError("设置已在别处更改，请刷新后再保存")
     save(CONFIG, r)
@@ -1833,6 +1922,14 @@ def _build_fields_from_args(args, r):
             "date": local_date(),
         }
     raise ValueError("请提供 --payload JSON 或两个位置参数 (project topic)")
+
+
+def install_cli():
+    # Exercise the same handshake as the panel without loading user plugins,
+    # contacting a model or touching the real Codex installation.
+    with tempfile.TemporaryDirectory(prefix="ink-title-check-") as tmp, \
+            Server(install_home=tmp, load_settings=True) as server:
+        return server.cli
 
 
 def main():
@@ -1870,14 +1967,14 @@ def main():
     if args.cmd == "worker":
         event = json.load(sys.stdin)
         try:
-            with Server() as server:
+            with Server(load_settings=True) as server:
                 early(event, server, r)
         finally:
             release_ticket(uid(event["session_id"]), event.get("ticket"))
         return {}
     with Server() as server:
         if args.cmd == "hook":
-            return hook(json.load(sys.stdin), server, r, launch=launch_worker)
+            return hook(json.load(sys.stdin), server, r, launch=lambda event: launch_worker(event, server.cli))
         if args.cmd == "preview":
             return preview(server, r, str(Path(args.cwd).resolve()), args.limit)
         tid = uid(os.environ["CODEX_THREAD_ID"])
@@ -1904,7 +2001,10 @@ if __name__ == "__main__":
     runtime.utf8_stdio()
     runtime.set_deadline(budgets.get(command, 85), timeout)
     try:
-        print(dump(main()))
+        if command == "install-cli":
+            print(install_cli())
+        else:
+            print(dump(main()))
     except Exception as exc:
         if is_silent_hook:
             try:

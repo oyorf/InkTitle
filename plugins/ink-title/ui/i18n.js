@@ -18,6 +18,11 @@ window.INK_I18N = {
       organize: '整理',
     },
     recheck: '重新检测',
+    cli: {
+      details: '查看诊断信息', desktop: '桌面端',
+      permission: '没有执行权限', launch: '启动失败', revoked: '签名证书已吊销',
+      timeout: '响应超时', unsupported: '接口不兼容', status: '读取状态失败',
+    },
     trust: {
       modified: ['待审核', '更新后需重新授权。请到 Codex 设置 → Hooks，重新审核 InkTitle 的 UserPromptSubmit 和 Stop。'],
       untrusted: ['待审核', '请到 Codex 设置 → Hooks，审核并信任 InkTitle 的 UserPromptSubmit 和 Stop。'],
@@ -186,6 +191,11 @@ window.INK_I18N = {
       organize: 'Organize',
     },
     recheck: 'Check again',
+    cli: {
+      details: 'View diagnostics', desktop: 'Desktop',
+      permission: 'Permission denied', launch: 'Startup failed', revoked: 'Signing certificate revoked',
+      timeout: 'Timed out', unsupported: 'Incompatible interface', status: 'Status unavailable',
+    },
     trust: {
       modified: ['Review', 'After an update, review InkTitle UserPromptSubmit and Stop in Codex Settings → Hooks.'],
       untrusted: ['Review', 'Review and trust InkTitle UserPromptSubmit and Stop in Codex Settings → Hooks.'],
