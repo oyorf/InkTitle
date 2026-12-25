@@ -4,9 +4,9 @@ Use the same workflow on macOS and native Windows. Run the checks below from the
 
 ## Before installation
 
-1. Verify the source is `https://github.com/oyorf/InkTitle`. Use a clean, complete checkout or extracted archive, including `.agents/plugins/marketplace.json`. Use a persistent user-owned directory outside the current project. Never overwrite an existing folder. On macOS the folder remains the registered marketplace.
+1. Verify the source is `https://github.com/oyorf/InkTitle`. Prefer the latest release tag unless the user specifies a version. Use a clean, complete checkout or extracted archive, including `.agents/plugins/marketplace.json`. Use a persistent user-owned directory outside the current project. Never overwrite an existing folder. On macOS the folder remains the registered marketplace.
 2. Inspect the platform installer, plugin manifest, MCP configuration and [hook commands](../plugins/ink-title/hooks/hooks.json) before running anything. Stop if you find unexpected behavior. Use the same local account and Codex configuration as the desktop app. Do not use elevated privileges or change the user's rules, hook trust, or chats.
-3. Check the CLI and list marketplaces and plugins using the commands for your platform below. If InkTitle is already installed, verify the source and report its status. Ask before replacing a marketplace, overwriting an existing installation, or migrating from `thread-titles`. If a dependency is missing, explain what is needed and ask before installing it.
+3. Check the CLI and list marketplaces and plugins using the commands for your platform below. If InkTitle is already installed, verify the installed version, source, and marketplace path, report its status, and preserve the user's personal settings. Stop and ask before replacing a marketplace, overwriting an existing installation, migrating from `thread-titles`, or resolving any conflict. If a dependency is missing, explain what is needed and ask before installing it.
 4. Select the matching runtime below. Stop on the first failed check. Do not run both installers.
 
 ## macOS
@@ -29,4 +29,4 @@ Use Windows PowerShell and the native Codex CLI. If `%LOCALAPPDATA%\InkTitle\mar
 
 ## Verify installation
 
-Repeat the platform-specific list commands. Check the expected marketplace path and the installed plugin `ink-title@ink-title`. Report any failures or disabled status. Tell the user which directory to keep. Ask them to restart Codex, review both InkTitle handlers (`UserPromptSubmit` and `Stop`) under Settings → Hooks, and open InkTitle settings in a new chat. Installation alone does not confirm hook approval or a live title update.
+Repeat the platform-specific list commands. Check the installed version, expected marketplace path, and enabled status of `ink-title@ink-title`. Report any failures or disabled status. Tell the user which directory to keep. Ask them to restart Codex, review both InkTitle handlers (`UserPromptSubmit` and `Stop`) under Settings → Hooks, and open InkTitle settings in a new chat. Installation alone does not confirm hook approval or a live title update.

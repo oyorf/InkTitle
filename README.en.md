@@ -6,98 +6,183 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · Source v1.3.7 · <a href="https://github.com/oyorf/InkTitle/releases/latest">Latest release</a>
+  <a href="https://github.com/oyorf/InkTitle/releases/latest"><img src="https://img.shields.io/github/v/release/oyorf/InkTitle?label=Release&color=7433dd" alt="Latest Release"></a>
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-534968" alt="Platform">
+  <img src="https://img.shields.io/badge/Codex-Desktop%20Plugin-292331" alt="Codex Desktop Plugin">
 </p>
 
 <p align="center">
-  <a href="#quick-install"><strong>Quick install</strong></a> · <a href="#title-formats">Title formats</a> · <a href="#privacy-and-usage">Privacy</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong>
 </p>
 
-**InkTitle** is a Codex desktop plugin that updates chat titles in the sidebar as your task changes. Choose from five presets, build a custom format, or rename older chats in batches. InkTitle keeps titles you edit by hand.
+<p align="center">
+  <a href="#title-formats">Title formats</a> ·
+  <a href="#quick-install"><strong>Quick install</strong></a> ·
+  <a href="#key-features">Features</a> ·
+  <a href="#privacy-and-usage">Privacy &amp; usage</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="docs/guide.md">Guide (中文)</a>
+</p>
 
-## Quick install
+---
 
-For a new install or an upgrade, send this prompt in the Codex desktop app on macOS or native Windows. Windows support has been tested in simulation only. [Installation checks](docs/install.md) · [Windows notes (中文)](WINDOWS.md)
+Still staring at sidebar titles stuck on your first prompt long after the task moved on?
 
-```text
-Install or upgrade InkTitle from tag v1.3.7 in this repository.
-https://github.com/oyorf/InkTitle
+**InkTitle** is a local Codex desktop plugin that keeps sidebar chat titles aligned with your current task—paired with a settings studio for custom formats and batch cleanup.
 
-Follow docs/install.md to check my OS, dependencies, scripts and hooks.
-If installed, check the version and marketplace path first. Keep my settings.
-Ask before replacing an installation or marketplace, or resolving a conflict.
-Follow the installation steps for my platform in docs/install.md.
-Verify the version and enabled status. Tell me which folder to keep.
-Leave hook approval to me.
-```
-
-Keep the folder registered as your local marketplace. After installing or upgrading, quit and reopen Codex. Review InkTitle’s `UserPromptSubmit` and `Stop` hooks under **Settings → Hooks** before trusting them.
-
-Send **“Open InkTitle settings”** in a new chat and check that **v1.3.7** appears at the top. You can change title formats, choose a model, or turn off auto-naming here. [Privacy and usage](#privacy-and-usage)
+- **Tracks topic shifts**: Automatically updates the title when a conversation pivots, while staying stable on follow-ups.
+- **5 presets + Format Blocks**: Start with built-in strategies or combine icon, module, type, branch, and date in English or Chinese.
+- **Batch-rename older chats**: Filter threads by folder, review and edit suggested titles, then apply only what you confirm.
+- **Project markers**: Prefix titles with short project names so similar tasks stay clear in Recents.
+- **Respects manual edits**: Any title you edit by hand is automatically locked against overwrites.
 
 ## Title formats
 
-By Module is the default. Here’s how each preset formats the same task.
+**By Module** is the default. Here is how each preset formats the same task:
 
 | Preset | Example |
 | --- | --- |
-| By Module | Login \| Fix code expiry |
-| Icon + Task | 🔑 Fix code expiry |
-| By Task Type | [Fix] Fix code expiry |
-| By Git Branch | fix/login · Fix code expiry |
-| Minimal Latest | Fix code expiry |
+| By Module (default) | `Login \| Fix code expiry` |
+| Icon + Task | `🔑 Fix code expiry` |
+| By Task Type | `[Fix] Fix code expiry` |
+| By Git Branch | `fix/login · Fix code expiry` |
+| Minimal Latest | `Fix code expiry` |
 
-Use **Format Blocks** to combine fields. For example, icon, module, and topic give you **🎨 Settings | Dark mode**. Titles can be in English or Chinese.
+Use **Format Blocks** or a custom template to mix fields—for example, combining icon, module, and topic produces `🎨 Settings | Dark mode`.
 
-![InkTitle settings with five presets, a live title preview, and format blocks](previews/strategy-en.png)
+![InkTitle settings studio with five presets, live preview, and format blocks](previews/strategy-en.png)
 
-### Short messages and topic changes
+<details>
+<summary>More screenshots (Batch organize &amp; Project markers — Chinese UI sample data)</summary>
 
-Even a one-word message follows your format. “Test” can produce **Chat | Test** by default or **🧪 Chat | Test** with the icon enabled. If the model omits a selected module or icon, InkTitle fills it in locally based on the topic. It skips the branch when none is available.
+<br>
 
-**General → Update Timing** defaults to **Topic shift**. Asking “What’s 2+3?” after “Test” starts a new topic and changes the title. Follow-ups on the same task keep the title. Choose **First only** to name each chat once.
+| Batch organize: review and edit suggestions | Project markers: Recents vs. Grouped |
+| :---: | :---: |
+| <img src="previews/organize.png" alt="Batch organize review UI (sample data)" width="380"> | <img src="previews/markers-dark.png" alt="Project markers settings (sample data)" width="380"> |
 
-Upgrading leaves existing chats alone. The next time InkTitle names a chat, it can fill in missing fields only if it recognizes the incomplete format and confirms it wrote the title and you haven’t edited it.
+</details>
 
-For attachments, InkTitle uses the caption you write after the Codex file list. If there’s no caption, it skips the list to keep file paths out of the title.
+## Quick install
 
-### Project names
+**Requirements**: Codex desktop app + Python 3.9+. Supports macOS and native Windows (Windows has been tested in simulation only; see [Windows notes (中文)](WINDOWS.md)).
 
-In **Markers**, assign a short name to each project folder. This helps distinguish **Shop | Fix login** from **Blog | Fix login** in Recents. If you group chats by project, you can leave the prefix off. Switching sidebar views doesn’t change existing titles. [Compare the two views (中文)](tests/marker-views/README.md)
+### Option 1: Install or upgrade via Codex (Recommended)
 
-## Sync stale sidebar titles
+Send this prompt in the Codex desktop app:
 
-Open Settings and click **Sync stale titles**. The button counts verified InkTitle writes from 1.3.1 onward that still show an older local sidebar entry. It skips synchronized, manually renamed, active, and archived chats. Each click sends a request in the current Codex chat for up to 20 titles and may use model quota. Codex reapplies the saved names and InkTitle checks the sidebar catalog in read-only mode. If the panel cannot send the request, it shows text you can send within five minutes. Failed automatic writes have a separate retry action.
+```text
+Install or upgrade InkTitle to the latest release from https://github.com/oyorf/InkTitle, following docs/install.md for environment checks and platform steps.
+```
 
-## Rename older chats
+> [!NOTE]
+> Codex follows [docs/install.md](docs/install.md) to verify your environment, scripts, and hooks first, preserves your settings on upgrades, stops to ask on conflicts, and leaves hook approval to you.
 
-You can turn off **Auto-naming** and still run a one-time cleanup.
+### Option 2: Manual CLI install
 
-1. Open **Organize**, choose a folder, and select chats.
-2. Click **Suggest titles**. Compare each suggestion with the original, edit it, or uncheck the chat.
-3. Click **Apply changes**. InkTitle updates only the selected titles that have changed.
+<details>
+<summary>Show macOS / Windows commands</summary>
 
-[Select chats](previews/organize-select.png) · [Review suggestions](previews/organize.png) · [Check results](previews/organize-done.png) (sample data, Chinese UI)
+**macOS** (clone into a persistent folder and keep it registered as your local marketplace):
+
+```sh
+git clone https://github.com/oyorf/InkTitle.git
+cd InkTitle
+zsh ./install.sh --check && zsh ./install.sh
+```
+
+**Native Windows (PowerShell)**:
+
+```powershell
+git clone https://github.com/oyorf/InkTitle.git
+cd InkTitle
+py -3 -B -X utf8 install_windows.py --launcher "py -3" --check
+py -3 -B -X utf8 install_windows.py --launcher "py -3"
+```
+
+You can also double-click `Install InkTitle.command` (macOS) or `Install InkTitle.cmd` (Windows) after downloading the repository. See [docs/install.md](docs/install.md) for full checks.
+
+</details>
+
+### Finish setup
+
+1. **Restart and trust hooks**: Keep the registered local marketplace folder in place. Quit and reopen Codex, then review and trust InkTitle’s `UserPromptSubmit` and `Stop` hooks under **Settings → Hooks**.
+2. **Open the settings studio**: Start a new chat and send **“Open InkTitle settings”** to pick a strategy, choose a model, or toggle auto-naming.
+
+## Key features
+
+### Rename older chats in batches
+
+Even with **Auto-naming** turned off, you can run a one-time cleanup whenever you want:
+
+1. Open **Organize**, pick a folder, and select chats.
+2. Click **Suggest titles**, compare each suggestion with the original, edit inline, or uncheck items.
+3. Click **Apply changes** to write only selected titles that actually changed.
+
+### Project markers
+
+When browsing multiple repos in **Recents**, assign short names under **Markers** (e.g., `Shop | Fix login` vs. `Blog | Fix login`). If you group chats by project folder, leave markers off to avoid repetition. [View comparison (中文)](tests/marker-views/README.md)
+
+### Manual rename protection
+
+Once you edit a chat title yourself, InkTitle pauses auto-naming for that thread. To re-enable it later without changing the current title, open **Paused chats** in the top-right corner of the panel.
 
 ## Privacy and usage
 
-InkTitle runs locally and uses Codex to update titles. Choose **Parallel mode** or **Follow mode** under **General → Naming mode**. Parallel mode is the default.
+InkTitle runs locally and updates titles strictly through your local Codex interface—no third-party backend is involved. Switch naming modes under **General → Naming mode**:
 
-GPT-6.1 Terra defaults to **Off** for title generation. Updates preserve your saved choice. Change it under **General → Reasoning Effort**. Your chat keeps its own reasoning setting.
+| Mode | How it works | Quota notes |
+| --- | --- | --- |
+| **Parallel mode** (default) | Starts a separate background naming request when you send a message | Uses separate model quota; lets you pick a lighter model and reasoning effort without affecting your main chat |
+| **Follow mode** | Appends naming instructions to your current turn for the active model | No separate naming request |
 
-- **Follow mode** adds naming instructions to your message. The current model handles the title in the same request.
-- **Parallel mode** starts a separate naming request in the background when you send a message. A new message in the same chat cancels the previous job. Requests already sent may still use quota.
-- **Batch renaming** sends selected chat titles, excerpts, and project information when you click **Suggest titles**. Generating suggestions uses model quota even if you discard them.
+> [!TIP]
+> - **Batch renaming** sends selected thread excerpts when you click **Suggest titles**, using model quota even if you discard the suggestions.
+> - Exported settings JSON may contain local paths and personal rules—review before sharing.
+> - Audit the code directly: [Hook definitions](plugins/ink-title/hooks/hooks.json) · [Title handling](plugins/ink-title/titles.py).
 
-In Parallel mode, **General → Wait for title at reply end** is on by default. If the reply finishes first, InkTitle waits up to 5 more seconds to help the sidebar refresh. It then cancels unfinished work. Title changes already sent to Codex stay in place. Turn this off to finish immediately and let naming continue in the background. The title may appear later.
+## FAQ
 
-Exported settings may contain local paths and personal rules. Check them before sharing. [Hook definitions](plugins/ink-title/hooks/hooks.json) · [Title handling](plugins/ink-title/titles.py)
+<details>
+<summary>What if the sidebar still shows an older title?</summary>
 
-## Uninstall
+Open Settings and click **Sync stale titles**. The counter only includes confirmed InkTitle writes whose local sidebar entry is still outdated (disabled at `0`). Clicking sends a sync request in the current Codex chat to reapply saved titles and may use model quota. See [Guide · Sync stale titles (中文)](docs/guide.md#补刷异常标题).
+
+</details>
+
+<details>
+<summary>Does upgrading overwrite my existing chat titles?</summary>
+
+No. Upgrades leave historical chat titles untouched and preserve your saved rules and manual-rename locks.
+
+</details>
+
+<details>
+<summary>How are short messages, follow-ups, and attachments handled?</summary>
+
+- **Update Timing** defaults to **Topic shift**: follow-ups keep the title while new topics update it. Switch to **First only** to name each chat once.
+- Short messages still follow your chosen format, and attachments use your caption instead of turning file paths into titles.
+
+See [User guide (中文)](docs/guide.md#标题何时更新) for full behavior details.
+
+</details>
+
+<details>
+<summary>How do I uninstall InkTitle?</summary>
+
+Run in your terminal:
 
 ```sh
 codex plugin remove ink-title@ink-title
 codex plugin marketplace remove ink-title
 ```
 
-Uninstalling keeps existing titles and local settings. [User guide (中文)](docs/guide.md) · [Developer notes (中文)](docs/guide.md#本地配置与调试)
+Uninstalling keeps existing titles and your local config (`~/.codex/ink-title/rules.json`).
+
+</details>
+
+## Documentation
+
+- [User guide (中文)](docs/guide.md) — Custom templates, model & reasoning settings, stale title sync, local config, and dev tests
+- [Installation checks](docs/install.md) — Full pre-install and verification checklist for macOS and Windows
+- [Windows notes (中文)](WINDOWS.md) — Native Windows setup and verification checklist
