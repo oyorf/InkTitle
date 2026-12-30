@@ -307,6 +307,18 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         if bundled:
             assert not (root / "stale-was-run").exists()
             print("PASS  installer, MCP, hooks and batch organizer skipped the broken terminal CLI")
+        # Follow mode now also owns a persistent service. End that phase
+        # before switching this disposable installation to the slow CLI fixture.
+        sys.path.insert(0, str(installed))
+        import ipc
+        sys.path.pop(0)
+        assert ipc.DATA == str(home / "ink-title")
+        response = ipc.exchange("shutdown", {})
+        assert response == {"stopped":True}, response
+        deadline = time.monotonic()+3
+        while ipc.endpoint() and time.monotonic()<deadline:
+            time.sleep(.01)
+        assert not ipc.endpoint()
         # Use the installed commands and real app-server in the isolated HOME.
         # Route only model calls to a slow, observable local process.
         shim = root / ".local/bin/codex"

@@ -1,6 +1,12 @@
 """Local WAL journal. Only undo history contains title text, never prompts or replies."""
 from contextlib import contextmanager
-import sqlite3
+import queue
+# No Python datetime adapters are needed by this integer/text-only schema.
+try:
+    import _sqlite3 as sqlite3
+except ImportError:
+    import sqlite3
+import threading
 import time
 from uuid import uuid4
 
@@ -25,11 +31,13 @@ def now():
     return time.time_ns() // 1000000
 
 
-@contextmanager
-def db(root):
+_persistent = None
+
+
+def _open(root, *, shared=False):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = root / "state.sqlite3"
-    conn = sqlite3.connect(str(path), timeout=.5)
+    conn = sqlite3.connect(str(path), timeout=.5, check_same_thread=not shared)
     try:
         if not conn.execute("PRAGMA user_version").fetchone()[0]:
             path.chmod(0o600)
@@ -38,10 +46,80 @@ def db(root):
             conn.execute("PRAGMA user_version=1")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.row_factory = sqlite3.Row
-        with conn:
-            yield conn
-    finally:
+        return conn
+    except BaseException:
         conn.close()
+        raise
+
+
+class Writer:
+    def __init__(self, root):
+        self.root = root
+        self.lock = threading.Lock()
+        self.conn = _open(root, shared=True)
+        self.pending = queue.Queue()
+        self.thread = threading.Thread(target=self.flush_loop,daemon=True)
+        self.thread.start()
+
+    def flush_loop(self):
+        while True:
+            item = self.pending.get()
+            if item is None:
+                return
+            batch = [item]
+            time.sleep(.01)
+            while len(batch)<64:
+                try:
+                    item = self.pending.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    self.pending.put(None)
+                    break
+                batch.append(item)
+            try:
+                with self.lock, self.conn:
+                    for params in batch:
+                        _event(self.conn, *params)
+            except sqlite3.Error:
+                pass  # Telemetry must not replay a generation or title write.
+
+    def close(self):
+        self.pending.put(None)
+        self.thread.join()
+        with self.lock:
+            with self.conn:
+                self.conn.execute("DELETE FROM events WHERE id <= (SELECT max(id)-200 FROM events)")
+            self.conn.close()
+
+
+def start(root):
+    global _persistent
+    if _persistent is not None:
+        raise RuntimeError("journal already started")
+    _persistent = Writer(root)
+
+
+def shutdown():
+    global _persistent
+    writer, _persistent = _persistent, None
+    if writer:
+        writer.close()
+
+
+@contextmanager
+def db(root):
+    writer = _persistent
+    if writer and writer.root == root:
+        with writer.lock, writer.conn:
+            yield writer.conn
+    else:
+        conn = _open(root)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
 
 def stage(state):
@@ -58,14 +136,18 @@ def stage(state):
     return "PROTECTED_EXTERNAL" if state.get("candidate") else "IDLE"
 
 
-def _event(conn, tid, turn, kind, detail="", ms=None):
-    conn.execute("INSERT INTO events(ts,tid,turn,event,detail,ms) VALUES(?,?,?,?,?,?)",
-                 (now(), tid, turn, kind, detail, ms))
-    conn.execute("DELETE FROM events WHERE id <= (SELECT max(id)-200 FROM events)")
+def _event(conn, tid, turn, kind, detail="", ms=None, stamp=None):
+    row = conn.execute("INSERT INTO events(ts,tid,turn,event,detail,ms) VALUES(?,?,?,?,?,?)",
+                       (stamp or now(), tid, turn, kind, detail, ms))
+    if row.lastrowid % 64 == 0:
+        conn.execute("DELETE FROM events WHERE id<=?", (row.lastrowid-200,))
 
 
 def trace(root, tid, turn, kind, detail="", ms=None):
-    # Losing telemetry must never cause a duplicate write or a second inference.
+    writer = _persistent
+    if writer and writer.root == root:
+        writer.pending.put((tid,turn,kind,detail,ms,now()))
+        return
     try:
         with db(root) as conn:
             _event(conn, tid, turn, kind, detail, ms)
@@ -81,7 +163,10 @@ def transition(root, tid, state):
             ON CONFLICT(tid) DO UPDATE SET turn=excluded.turn,stage=excluded.stage,ticket=excluded.ticket,
             revision=excluded.revision,updated=excluded.updated,generation=generation+1""",
             (tid, state.get("turn"), name, state.get("ticket"), state.get("name_revision"), now()))
-        _event(conn, tid, state.get("turn"), name, state.get("reason",""))
+        if _persistent is None:
+            _event(conn, tid, state.get("turn"), name, state.get("reason",""))
+    if _persistent is not None:
+        trace(root,tid,state.get("turn"),name,state.get("reason",""))
 
 
 def owns(root, tid, turn, ticket):

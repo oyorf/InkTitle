@@ -1,0 +1,43 @@
+"""Panel preview data, loaded only for settings."""
+SAMPLE_THREADS = [
+    {
+        "active": False,
+        "scope": {"zh": "登录", "en": "Auth"},
+        "project": {"zh": "核心服务", "en": "Core"},
+        "topic": {"zh": "Token 刷新死循环排查", "en": "Fix token refresh loop"},
+        "type": {"zh": "修Bug", "en": "Fix"},
+        "icon": "🔑",
+        "branch": "fix/auth-loop",
+        "date": "12-16",
+    },
+    {
+        "active": True,
+        "scope": {"zh": "设置页", "en": "Settings"},
+        "project": {"zh": "前端应用", "en": "WebApp"},
+        "topic": {"zh": "暗色主题与双栏预览", "en": "Dark mode & dual-pane preview"},
+        "type": {"zh": "功能", "en": "Feat"},
+        "icon": "🎨",
+        "branch": "feat/dark-ui",
+        "date": "12-16",
+    },
+    {
+        "active": False,
+        "scope": {"zh": "钩子", "en": "Hooks"},
+        "project": {"zh": "CLI", "en": "CLI"},
+        "topic": {"zh": "Stop 钩子触发时机评估", "en": "Evaluate async Stop hook"},
+        "type": {"zh": "调研", "en": "Spike"},
+        "icon": "🪝",
+        "branch": "main",
+        "date": "12-16",
+    },
+    {
+        "active": False,
+        "scope": {"zh": "渲染器", "en": "Renderer"},
+        "project": {"zh": "核心服务", "en": "Core"},
+        "topic": {"zh": "空字段分隔符自动清理", "en": "Clean empty template separators"},
+        "type": {"zh": "重构", "en": "Refactor"},
+        "icon": "🧹",
+        "branch": "refactor/tpl",
+        "date": "12-16",
+    },
+]

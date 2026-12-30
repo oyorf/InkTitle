@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> · 源码 v2.0.0 · 本地测试版 · <a href="https://github.com/oyorf/InkTitle/releases/latest">最新正式版</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · 源码 v2.1.0 · 本地测试版 · <a href="https://github.com/oyorf/InkTitle/releases/latest">最新正式版</a>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 **InkTitle** 是一款 Codex 桌面插件，会根据当前任务自动更新侧栏里的会话标题。它提供五套预设，支持自定义标题格式和批量整理旧会话。你手动改过的标题会保留。
 
-> 这个分支用于验证 V2。稳定版安装提示仍指向 v1.3.7。V2 增加了本地追问判断、连接复用、历史撤销和运行记录。参见 [V2 说明](docs/v2.md) 和 [基准复跑方法](tests/bench/README.md)。
+> 这个分支用于验证 V2.1。稳定版安装提示仍指向 v1.3.7。V2 增加了本地追问判断、连接复用、历史撤销和运行记录。V2.1 按会话隔离并复用临时命名线程，改进同题追问与长间隔响应。参见 [V2.1 说明](docs/v21.md) 和 [基准复跑方法](tests/bench/README.md)。
 
 ## 快速安装
 

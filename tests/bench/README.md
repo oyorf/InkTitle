@@ -73,3 +73,19 @@ python3 -B tests/bench/report.py "$run_dir" --compare .local/baseline/results.js
 - 两条控制消息不纳入分位数。P50 取中位数。P95、P99 取排序后向上取整的秩，分别至少 20、100 个样本。小样本同时看最大值、漏改、误改和失败次数。超时和运行中断另列，禁止丢掉失败样本后声称全通过。
 - v1.3.7 的命名调用由 job → issued 与原版并行路径共同推断，不能直接折算费用。进程观察按约 10 毫秒采样，RSS 只统计父子关系完整的轮次，可能漏报很短的进程或峰值。
 - 新版若改动内部接口，要为旧的 `m.Server`、状态文件、待处理信号和故障探针补适配。新版本的调用数应使用可核验的模型请求事件填入每轮的 `naming_calls`，缺少证据时保留未知。不要用零替代缺失数据。保持原始输入、计时起止、正确性规则和宿主事件不变。
+
+## V2.1 专项
+
+13 轮正式输入和主版本的分组顺序保持不变。把 5 次首次接管或换题、7 次同题、1 次手改保护分开统计。不要用 12 轮混合中位数代替真正需要命名时的延迟。每版使用新建的隔离目录，实际加载的插件必须和源码一致。
+
+```sh
+python3 -B tests/bench/realistic.py
+python3 -B tests/bench/cold_stop.py
+python3 -B tests/bench/idle_cliff.py "$idle_dir" --live --thread "$test_thread_id"
+python3 -B tests/bench/three_way.py "$v1_dir" "$v2_dir" "$v21_dir" --out "$report_dir"
+```
+
+- `realistic.py` 按 [工作流样本](realistic_cases.json) 逐项调用本地判别器。可用 `--plugin` 指定另一版本的插件源码。无此能力的旧版本会把所有输入传给命名模型。样本是预标注的工作流场景，不涉及私人会话采集。
+- `cold_stop.py` 单测没有服务的 Stop。保留原 `isolated.py` 的三项整进程对照，均预热 3 次再计时 120 次。跟随模式现会启动服务，所以两种 Stop 要分开看。
+- `idle_cliff.py` 使用仅有两条原始控制消息的临时测试会话，先完成一次真实命名，确认受管状态，再不发保活地静置至少 95 秒。之后发送原组的简短改述和独立算术问题，分别核对原生钩子耗时。使用全新的临时 CODEX_HOME，不能复用正式 13 轮的结果目录。该测试会调用真实模型。
+- `three_way.py` 使用原始事件重新计算并比对冻结结果、环境、输入指纹和起始索引大小。顺序是 v1.3.7、bb034d7、V2.1。服务 RSS 由外部采样，客户端耗时使用 Codex 的 hook/completed。

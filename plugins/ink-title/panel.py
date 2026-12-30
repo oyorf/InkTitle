@@ -19,6 +19,7 @@ import journal
 VERSION = titles.VERSION
 URI = "ui://ink-title/settings-" + VERSION + "-native.html"
 LEGACY_URIS = (
+    "ui://ink-title/settings-2.0.0-native.html",
     "ui://ink-title/settings-1.3.7-native.html",
     "ui://ink-title/settings-1.3.6-native.html",
     "ui://ink-title/settings-1.3.5-native.html",

@@ -1,13 +1,36 @@
 """One initialized Codex connection per naming service, with independent reply streams."""
+from collections import OrderedDict
+import os
 import json
 import queue
 import threading
 import time
 
-import titles as m
+import engine_core as m
+
+
+BASE_ARGS = [item for name in ("hooks", "plugins", "apps", "shell_tool", "unified_exec", "multi_agent")
+             for item in ("--disable", name)]
+STRIPPED_APP_SERVER_ARGS = ["-c", "mcp_servers={}", "-c", 'web_search="disabled"', *BASE_ARGS,
+                            "--disable", "memories", "--disable", "shell_snapshot",
+                            "--disable", "browser_use", "--disable", "computer_use"]
+_PROBE_CACHE = {}
+
+
+class WarmNamerSlot:
+    __slots__ = ("tid", "key", "created", "uses")
+
+    def __init__(self, tid, key):
+        self.tid = tid
+        self.key = key
+        self.created = time.monotonic()
+        self.uses = 0
 
 
 class SharedServer(m.Server):
+    warm_protocol = True
+    max_size, max_turns, ttl = 4, 6, 300
+
     def __init__(self):
         super().__init__(load_settings=True)
         self.guard = threading.Lock()
@@ -15,6 +38,50 @@ class SharedServer(m.Server):
         self.streams = {}
         self.reader = None
         self.closed = threading.Event()
+        self.pool_lock = threading.Lock()
+        self.warm_threads = OrderedDict()
+        self.spare = None
+        self.profile = None
+        self.filling = False
+        self.leases = {}
+        self.closing = False
+        self.startup_args = STRIPPED_APP_SERVER_ARGS
+
+    def skip_probe(self):
+        st = os.stat(self.cli)
+        self.binary = [self.cli, st.st_ino, st.st_mtime_ns, st.st_size]
+        path = m.DATA / "cli-cache.json"
+        if _PROBE_CACHE.get(path) == self.binary:
+            return True
+        try:
+            if m.read(path).get("binary") == self.binary:
+                _PROBE_CACHE[path] = self.binary
+                return True
+        except (ValueError, OSError, AttributeError):
+            pass
+        return False
+
+    def _open(self, budget):
+        start = time.monotonic()
+        self.startup_args = STRIPPED_APP_SERVER_ARGS
+        try:
+            super()._open(budget)
+        except (OSError,RuntimeError,ValueError,TimeoutError):
+            # Retry only an initialization failure before a thread exists.
+            if self.api or self.proc is None or time.monotonic()-start >= budget-.1:
+                raise
+            super().__exit__()
+            self.startup_args = BASE_ARGS
+            super()._open(budget-(time.monotonic()-start))
+        self.ready_ms = (time.monotonic()-start)*1000
+        path = m.DATA/"cli-cache.json"
+        if _PROBE_CACHE.get(path) != self.binary:
+            _PROBE_CACHE[path] = self.binary
+            try:
+                m.save(path, {"binary":self.binary})
+            except OSError:
+                pass
+
 
     def __enter__(self):
         super().__enter__()
@@ -78,10 +145,112 @@ class SharedServer(m.Server):
             except (OSError, ValueError):
                 self.closed.set()
 
-    def infer(self, model, effort, instructions, prompt, schema, timeout, check):
-        check()
+    def _new_slot(self, key, instructions):
         tid = self.call("thread/start", ephemeral=True, isolatedDynamicTools=True, environments=[],
-                        model=model, baseInstructions=instructions, developerInstructions="")["thread"]["id"]
+                        model=key[0], baseInstructions=instructions, developerInstructions="")["thread"]["id"]
+        return WarmNamerSlot(tid, key)
+
+    def _discard(self, slots):
+        for slot in slots:
+            if slot and not self.closed.is_set():
+                self.notify_request("thread/unsubscribe", threadId=slot.tid)
+
+    def _expire_locked(self, profile):
+        now = time.monotonic()
+        retired = []
+        for target, slot in list(self.warm_threads.items()):
+            if slot.key != profile or now-slot.created >= self.ttl:
+                retired.append(self.warm_threads.pop(target))
+        if self.spare and (self.spare.key != profile or now-self.spare.created >= self.ttl):
+            retired.append(self.spare)
+            self.spare = None
+        return retired
+
+    def expire(self):
+        with self.pool_lock:
+            retired = self._expire_locked(self.profile)
+        self._discard(retired)
+
+    def prewarm(self, rules):
+        model, effort, custom = m.resolve_effective_model(rules,self.models,self.config)
+        enabled = rules["enabled"] and model and not (custom or self.config["is_third_party"])
+        key = (model,effort,m.naming_revision(rules)) if enabled else None
+        with self.pool_lock:
+            self.profile = key
+            retired = self._expire_locked(key)
+        self._discard(retired)
+        if key:
+            self._refill(key, m.naming_instructions(rules))
+
+    def _refill(self, key, instructions):
+        # No user data enters a spare. Never return a used thread to this slot.
+        with self.pool_lock:
+            if self.closing or self.filling or self.spare or key != self.profile:
+                return
+            self.filling = True
+        def fill():
+            slot = None
+            try:
+                slot = self._new_slot(key, instructions)
+            except (OSError,RuntimeError,ValueError,KeyError):
+                pass
+            finally:
+                with self.pool_lock:
+                    self.filling = False
+                    if not self.closing and self.profile == key and not self.spare:
+                        self.spare, slot = slot, None
+                self._discard([slot])
+        threading.Thread(target=fill,daemon=True).start()
+
+    def _checkout(self, target, key, instructions):
+        token = object()
+        if not target:
+            return self._new_slot(key,instructions), token, "single"
+        with self.pool_lock:
+            self.profile = key
+            retired = self._expire_locked(key)
+            self.leases[target] = token
+            slot = self.warm_threads.pop(target,None)
+            source = "reuse" if slot else "new"
+            if not slot and self.spare:
+                slot, self.spare = self.spare, None
+                source = "spare"
+        self._discard(retired)
+        try:
+            slot = slot or self._new_slot(key,instructions)
+        except BaseException:
+            with self.pool_lock:
+                if self.leases.get(target) is token:
+                    self.leases.pop(target)
+            raise
+        self._refill(key,instructions)
+        return slot,token,source
+
+    def _release(self, target, slot, token, success):
+        retired = []
+        with self.pool_lock:
+            owner = target and self.leases.get(target) is token
+            if owner:
+                self.leases.pop(target)
+            if (owner and success and not self.closing and self.profile==slot.key
+                    and slot.uses < self.max_turns and time.monotonic()-slot.created < self.ttl):
+                self.warm_threads[target] = slot
+                while len(self.warm_threads)>self.max_size:
+                    retired.append(self.warm_threads.popitem(last=False)[1])
+            else:
+                retired.append(slot)
+        self._discard(retired)
+
+    def infer(self, model, effort, instructions, prompt, schema, timeout, check, *,
+              target_tid=None, rules_key=None):
+        check()
+        key = (model,effort,rules_key)
+        slot,token,source = self._checkout(target_tid,key,instructions)
+        tid = slot.tid
+        slot.uses += 1
+        success = False
+        if target_tid:
+            m.journal.trace(m.DATA,target_tid,None,"slot",source)
         messages = queue.Queue()
         with self.guard:
             self.streams[tid] = messages
@@ -112,17 +281,27 @@ class SharedServer(m.Server):
                     turn = None
                     if params["turn"]["status"] != "completed":
                         raise RuntimeError("标题生成未完成")
-                    return json.loads(m._strip_json_fences(text))
+                    parsed = json.loads(m._strip_json_fences(text))
+                    check()
+                    if schema and (not isinstance(parsed,dict) or type(parsed.get("should_update")) is not bool
+                                   or set(parsed)-set(schema["properties"])):
+                        raise ValueError("invalid response schema")
+                    success = True
+                    return parsed
         finally:
             if turn:
                 self.notify_request("turn/interrupt", threadId=tid, turnId=turn)
             with self.guard:
                 self.streams.pop(tid, None)
-            self.notify_request("thread/unsubscribe", threadId=tid)
+            self._release(target_tid,slot,token,success)
 
     def __exit__(self, *args):
         if self.reader is None:
             return super().__exit__(*args)
+        with self.pool_lock:
+            self.closing = True
+            self.warm_threads.clear()
+            self.spare = None
         try:
             self.proc.stdin.close()
         except OSError:

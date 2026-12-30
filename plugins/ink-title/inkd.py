@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import socket
 import sys
-import tempfile
+from contextlib import contextmanager
 import threading
 import time
 
@@ -11,128 +11,157 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ipc
 import journal
 import runtime
-import titles as m
+import engine_core as m
 from transport import SharedServer
 
 
 IDLE_SECONDS = 900
-CONNECTION_IDLE = 90
+CONNECTION_IDLE = 600
+
+
+@contextmanager
+def private_socket():
+    if os.name=="nt":
+        yield ("127.0.0.1",0)
+        return
+    folder = Path("/tmp") / ("inkd-" + os.urandom(14).hex())
+    folder.mkdir(mode=0o700)
+    address=folder / "socket"
+    try:
+        yield str(address)
+    finally:
+        address.unlink(missing_ok=True)
+        folder.rmdir()
+
+
+class ColdFollow:
+    """No startup RPCs. The apply command still verifies live Desktop state."""
+    local_follow = True
 
 
 class Engine:
+    defer_claim = True
+
     def __init__(self):
-        self.guard = threading.RLock()
+        self.guard = threading.Lock()
+        self.connection_lock = threading.Lock()
         self.client = None
         self.tasks = {}
+        self.service_id = os.urandom(16).hex()
         self.shutdown = threading.Event()
         self.last = time.monotonic()
         self.active = 0
-        self.boot = None
+        self.warming = None
+        self.profile = None
+        self.config = None
 
     def version(self):
-        return tuple(m.file_version(m.HOME / name) for name in ("config.toml", "auth.json"))
+        return tuple(m.file_version(m.HOME/name) for name in ("config.toml","auth.json"))
 
-    def connection(self):
-        with self.guard:
-            if self.client and self.active <= 1 and not self.tasks and (self.client.closed.is_set()
-                    or self.config != self.version() or time.monotonic() - self.opened > 600):
-                self.client.__exit__()
-                self.client = None
+    def connection(self, rules):
+        # Never hold the admission lock across process creation or RPCs.
+        with self.connection_lock:
+            if self.shutdown.is_set():
+                raise RuntimeError("service stopping")
+            version = self.version()
+            if self.client and (self.client.closed.is_set() or self.config!=version):
+                old, self.client = self.client, None
+                old.__exit__()
             if self.client is None:
-                self.client = SharedServer().__enter__()
-                self.client.service_id = os.urandom(16).hex()
-                self.config = self.version()
-                self.opened = time.monotonic()
-                journal.trace(m.DATA,None,None,"connection","opened")
+                client = SharedServer().__enter__()
+                client.service_id = self.service_id
+                self.config, self.profile = version, None
+                self.client = client
+                journal.trace(m.DATA,None,None,"connection",
+                              "full" if len(client.startup_args)>12 else "base", round(client.ready_ms,3))
+            profile = m.naming_revision(rules)
+            if self.profile != profile:
+                self.client.prewarm(rules)
+                self.profile = profile
             return self.client
 
-    def launch(self, event, client, rules):
+    def ensure_warm_connection(self):
+        try:
+            rules = m.rules()
+            if rules["enabled"]:
+                self.connection(rules)
+            else:
+                with self.connection_lock:
+                    old,self.client = self.client,None
+                    if old:
+                        old.__exit__()
+        except Exception as exc:
+            journal.trace(m.DATA,None,None,"prewarm_error", type(exc).__name__)
+
+    def warm(self):
+        with self.guard:
+            if self.warming and self.warming.is_alive():
+                return
+            self.warming = threading.Thread(target=self.ensure_warm_connection,daemon=True)
+            self.warming.start()
+
+    def launch(self, event, rules):
         key = event["ticket"]
         done = threading.Event()
         event["_ending"] = threading.Event()
         def work():
             try:
-                m.early(event, client, rules)
+                client = self.connection(rules)
+                m.early(event,client,rules)
             except Exception as exc:
                 journal.trace(m.DATA,event["session_id"],event["turn_id"],"error",type(exc).__name__)
             finally:
                 try:
-                    m.release_ticket(event["session_id"], key)
+                    m.release_ticket(event["session_id"],key)
                 finally:
                     with self.guard:
-                        self.tasks.pop(key, None)
+                        self.tasks.pop(key,None)
                         self.last = time.monotonic()
                     done.set()
         with self.guard:
             self.tasks[key] = (done,event["_ending"])
             try:
-                threading.Thread(target=work, daemon=True).start()
+                threading.Thread(target=work,daemon=True).start()
             except RuntimeError as exc:
-                self.tasks.pop(key, None)
+                self.tasks.pop(key,None)
                 raise OSError("worker unavailable") from exc
 
-    def submit(self, event, rules):
-        client = self.connection()
-        return m.hook(event,client,rules,launch=lambda job:self.launch(job,client,rules))
-
-    def first_submission(self, event, rules, ready):
-        # The caller has already delivered the full event. Never reply to a
-        # follow-mode hook this way: its additionalContext is synchronous.
-        try:
-            if m.naming_revision(m.rules()) == m.naming_revision(rules):
-                self.submit(event,rules)
-        except Exception as exc:
-            journal.trace(m.DATA,event["session_id"],event["turn_id"],"error",type(exc).__name__)
-        finally:
-            with self.guard:
-                self.boot = None
-                self.active -= 1
-                self.last = time.monotonic()
-            ready.set()
-
-    def request(self, op, event):
+    def request(self,op,event):
         if op=="shutdown":
             with self.guard:
-                if self.tasks or self.active > 1:
+                if self.tasks or self.active>1:
                     return dict(busy=True)
                 self.shutdown.set()
             return dict(stopped=True)
         if op=="ping":
-            return dict(pid=os.getpid(), version=m.VERSION, jobs=len(self.tasks),
-                        connected=bool(self.client and not self.client.closed.is_set()))
-        tid = m.uid(event["session_id"])
-        turn = m.uid(event["turn_id"])
-        start = time.monotonic()
+            c = self.client
+            return dict(pid=os.getpid(),version=m.VERSION,jobs=len(self.tasks),connected=bool(c and not c.closed.is_set()),
+                        cli_pid=c.proc.pid if c else None)
+        if (event.get("agent_type") or event.get("agent_id") or event.get("stop_hook_active")
+                or event.get("hook_event_name")!=("UserPromptSubmit" if op=="hook" else "Stop")):
+            return {}
+        tid,turn = m.uid(event["session_id"]),m.uid(event["turn_id"])
+        start = time.perf_counter_ns()
         received = m.stop_clock()
         rules = m.rules()
         if not rules["enabled"]:
             return {}
-        with self.guard:
-            ready = self.boot
-            if (op=="hook" and not ready and not self.client and rules["naming_mode"]=="parallel"
-                    and rules["wait_for_title"] and not m.state_path(tid).exists()):
-                self.boot = threading.Event()
-                self.active += 1
-                try:
-                    threading.Thread(target=self.first_submission,
-                                     args=(event,rules,self.boot),daemon=True).start()
-                except RuntimeError:
-                    self.active -= 1
-                    self.boot = None
-                else:
-                    journal.trace(m.DATA,tid,turn,"hook","cold",round((time.monotonic()-start)*1000))
-                    return {}
-        if ready:
-            ready.wait(3)
         if op=="stop":
             with self.guard:
                 tasks = self.tasks.copy()
             result = m.stop(event,rules,waiters=tasks,received=received)
         elif op=="hook":
-            result = self.submit(event,rules)
+            client = self.client
+            if not client or client.closed.is_set() or self.config!=self.version() or self.profile!=m.naming_revision(rules):
+                self.warm()
+                client = None
+            if rules["naming_mode"]=="parallel":
+                result = m.hook(event,self,rules,launch=lambda job:self.launch(job,rules))
+            else:
+                result = m.hook(event,client or ColdFollow(),rules)
         else:
             raise ValueError("unknown request")
-        journal.trace(m.DATA,tid,turn,op,ms=round((time.monotonic()-start)*1000))
+        journal.trace(m.DATA,tid,turn,op,ms=round((time.perf_counter_ns()-start)/1e6,3))
         return result
 
     def handle(self, sock, key):
@@ -155,36 +184,45 @@ class Engine:
 
     def serve(self):
         os.umask(0o077)
+        m.migrate_legacy()
         m.DATA.mkdir(mode=0o700,parents=True,exist_ok=True)
         endpoint = Path(ipc.ENDPOINT)
         key = os.urandom(32)
         unix = os.name != "nt"
         with socket.socket(socket.AF_UNIX if unix else socket.AF_INET) as listener, \
-                tempfile.TemporaryDirectory(prefix="ink-",dir="/tmp" if unix else None) as tmp:
+                private_socket() as address:
             with runtime.file_lock(m.DATA/".service.lock"):
                 old = ipc.connect(ipc.endpoint())
                 if old:
                     old.close()
                     return
-                address = str(Path(tmp)/"socket") if unix else ("127.0.0.1",0)
                 listener.bind(address)
                 listener.listen(32)
                 listener.settimeout(.5)
-                m.save(endpoint,dict(root=ipc.ROOT,api=ipc.API,secret=key.hex(),
-                                     address=address if unix else listener.getsockname()[1]))
+                m._service = True
+                journal.start(m.DATA)
+                ipc.publish(address if unix else listener.getsockname()[1],key)
+                self.warm()
             try:
                 while not self.shutdown.is_set():
                     with self.guard:
                         idle = not self.active and not self.tasks
                         if idle and self.client and time.monotonic()-self.last >= CONNECTION_IDLE:
-                            self.client.__exit__()
-                            self.client = None
+                            with self.connection_lock:
+                                old,self.client = self.client,None
+                            if old:
+                                threading.Thread(target=old.__exit__,daemon=True).start()
                         if idle and (time.monotonic()-self.last >= IDLE_SECONDS
                                      or not endpoint.exists() or not m.ROOT.is_dir()):
                             break
                     try:
                         sock, _ = listener.accept()
                     except socket.timeout:
+                        client = self.client
+                        if client:
+                            client.expire()
+                            if self.config!=self.version() or self.profile!=m.naming_revision(m.rules()):
+                                self.warm()
                         continue
                     with self.guard:
                         if self.shutdown.is_set() or self.active >= 32:
@@ -197,8 +235,13 @@ class Engine:
                     with runtime.file_lock(m.DATA/".service.lock"):
                         if endpoint.exists() and m.read(endpoint).get("secret")==key.hex():
                             endpoint.unlink()
-                if self.client:
-                    self.client.__exit__()
+                            Path(ipc.SOCKPATH).unlink(missing_ok=True)
+                self.shutdown.set()
+                with self.connection_lock:
+                    if self.client:
+                        self.client.__exit__()
+                journal.shutdown()
+                m._service = False
 
 
 if __name__ == "__main__":

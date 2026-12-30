@@ -72,6 +72,10 @@ class World:
         self.state = obj
 
     def index(self, path, tid, *, require_complete=False):
+        if require_complete:
+            # The second redundant thread/read was removed. Still exercise
+            # the fourth injection immediately before the final index check.
+            self.barrier()
         if self.half_line and require_complete:
             raise RuntimeError("incomplete")
         return list(self.events)
