@@ -86,7 +86,20 @@ function request(method, params = {}) {
       stale = [];
       return {};
     });
+    let undone = 0;
     await page.exposeFunction('tool', async args => {
+      if (args.name === 'ink_panel_history') {
+        const row = {title:'登录｜验证码倒计时', previous:'旧标题', historyId:'row1', ts:1704067200000, canUndo:!undone};
+        return {structuredContent:{items:!args.arguments.query || row.title.includes(args.arguments.query) ? [row] : []}};
+      }
+      if (args.name === 'ink_panel_undo') {
+        assert.deepEqual(args.arguments.ids,['row1']);
+        undone++;
+        return {structuredContent:{results:[{ok:true}]}};
+      }
+      if (args.name === 'ink_panel_diagnostics') return {structuredContent:{items:[
+        {ts:1704067200000,event:'hook',detail:'',ms:8},{ts:1704067199000,event:'MANAGED',detail:'continuation',ms:null}]}};
+
       if (args.name === 'ink_panel_sidebar') return { structuredContent:{available:true, stale, retry} };
       if (args.name === 'ink_panel_retry') {
         assert.deepEqual(args.arguments.items, retry);
@@ -979,6 +992,28 @@ function request(method, params = {}) {
     assert(await field(parallel).isChecked());
     assert(await field('#wait_for_title').isChecked());
     await page.setViewportSize({width:320,height:680});
+    await click('#history summary');
+    await field('#historyItems').getByText(/验证码倒计时/).waitFor();
+    await field('#historyQuery').fill('DNS');
+    await click('#historyForm button');
+    await field('#historyResult').getByText('暂无匹配记录').waitFor();
+    await field('#historyQuery').fill('登录');
+    await click('#historyForm button');
+    await click('#historyItems input');
+    await click('#undo');
+    await click('#keepSettings');
+    assert.equal(undone,0);
+    await click('#undo');
+    await click('#acceptSettings');
+    await field('#historyResult').getByText(/已恢复 1 个/).waitFor();
+    assert.equal(undone,1);
+    await click('#diagnostics summary');
+    await field('#summaryStats').getByText(/本地沿用 1 次/).waitFor();
+    await fits();
+    await shot('history-diagnostics');
+    await click('#diagnostics summary');
+    await click('#history summary');
+    console.log('PASS  history search, cancel, confirmed undo, diagnostic counters at 320px');
     await click('#waitHelpBtn');
     assert.equal(await field('#waitHelpBtn').getAttribute('aria-expanded'), 'true');
     assert.match(await field('#waitHelp').innerText(), /5 秒.*取消本次命名.*后台命名/);

@@ -180,6 +180,13 @@ def drive(folder, until):
             row = dict(key=case["key"], turn=t["id"], start=start, end=end, duration=result["durationMs"],
                        before=previous, title=title, managed=state.get("turn")==t["id"],
                        flags=[k for k in ("locked","attempted","ticket","issued","written","retry_title") if state.get(k)])
+            if m.VERSION != "1.3.7":
+                import journal
+                entries = journal.diagnostics(m.DATA,t["id"])
+                if any(e["event"]=="hook" for e in entries):
+                    row["naming_calls"] = sum(e["event"]=="request" for e in entries)
+                    row["local_keep"] = any(e["detail"]=="continuation" for e in entries)
+                    row["model_results"] = sum(e["event"]=="generated" for e in entries)
             with (folder / "turns.jsonl").open("a") as out:
                 dump(out,row)
             dump(sys.stdout,row)
@@ -212,7 +219,7 @@ def run_suite(folder, tid):
         time.sleep(5)
         drive(folder, len(CASES)-1)
         time.sleep(6)
-        if m.VERSION == "1.3.7":
+        if m.VERSION == "1.3.7" and (m.HOME/"sqlite/codex.db").exists():
             import sidebar
             state = m.read(m.state_path(tid))
             cached = sidebar._catalog().get(tid)

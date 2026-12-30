@@ -38,6 +38,8 @@ def role(pid):
     # Only inspect new Python commands. Never save command lines or environment.
     args = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "command="],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    if re.search(rb"/ink-title/(?:[^/ ]+/)?inkd\.py\s*$", args):
+        return "inkd"
     match = re.search(rb"/ink-title/(?:[^/ ]+/)?titles\.py (hook|worker|stop)\s*$", args)
     return match[1].decode() if match else None
 
@@ -89,6 +91,7 @@ class Processes:
                 self.parents.pop(pid, None)
             elif LIB.proc_pidinfo(pid, 4, 0, BUF, len(BUF)) == 96:
                 rss = struct.unpack_from("Q", BUF, 8)[0]
+                item["rss"] = rss
                 item["peak"] = max(item["peak"], rss)
                 total += rss
         return total
@@ -115,11 +118,16 @@ def watch(folder, seconds):
             raw = (folder / "thread").read_text().strip()
             if raw:
                 tid = str(UUID(raw))
-                db = sqlite3.connect((HOME / "sqlite/codex.db").as_uri() + "?mode=ro", uri=True, timeout=0)
-                db.execute("PRAGMA query_only=ON")
+                if (HOME / "sqlite/codex.db").is_file():
+                    db = sqlite3.connect((HOME / "sqlite/codex.db").as_uri() + "?mode=ro", uri=True, timeout=0)
+                    db.execute("PRAGMA query_only=ON")
+                else:
+                    emit("catalog_unavailable")
                 emit("bound", tid=tid)
         if total or prev.get("total"):
-            emit("sample", rss=total, gap=now-last_tick)
+            service = {p["role"]: p.get("rss",0) for p in processes.tracked.values()
+                       if p["role"] in ("inkd", "inkd.codex")}
+            emit("sample", rss=total, gap=now-last_tick, service=service)
         prev["total"] = total
         last_tick = now
         paths = {"error": last_error}
@@ -151,6 +159,8 @@ def watch(folder, seconds):
             except sqlite3.OperationalError:
                 emit("read_busy")
         time.sleep(.008)
+    for process in processes.tracked.values():
+        emit("resident", **process)
     emit("end", active=len(processes.tracked))
     if db:
         db.close()

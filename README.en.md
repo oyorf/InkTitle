@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · Source v1.3.7 · <a href="https://github.com/oyorf/InkTitle/releases/latest">Latest release</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong> · Source v2.0.0 · Local test build · <a href="https://github.com/oyorf/InkTitle/releases/latest">Latest release</a>
 </p>
 
 <p align="center">
@@ -14,6 +14,8 @@
 </p>
 
 **InkTitle** is a Codex desktop plugin that updates chat titles in the sidebar as your task changes. Choose from five presets, build a custom format, or rename older chats in batches. InkTitle keeps titles you edit by hand.
+
+> This branch tests V2. The install instructions below still target the stable v1.3.7 tag. V2 adds local follow-up detection, connection reuse, title history, guarded undo and diagnostics. See [V2 notes](docs/v2.md) and the [benchmark protocol](tests/bench/README.md).
 
 ## Quick install
 

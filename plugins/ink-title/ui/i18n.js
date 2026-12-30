@@ -1,6 +1,13 @@
 'use strict';
 window.INK_I18N = {
   zh: {
+    history: {
+      label:'标题历史与撤销', info:'只在本机保存改名前后的标题。可搜索当前账号最近的匹配记录，最多显示 100 条。',
+      find:'查找', query:'搜索新旧标题', undo:'撤销选中', empty:'暂无匹配记录', refresh:'刷新', health:'运行记录',
+      ask:'恢复选中的 {n} 个标题？', safe:'只恢复仍与记录一致的标题。已手改或仍在进行的会话将跳过。',
+      done:'已恢复 {ok} 个，跳过 {skip} 个', summary:'最近 {n} 条 · 生成请求 {calls} 次 · 本地沿用 {keep} 次',
+      waiting:'正在读取…', noTitle:'无标题', failed:'读取失败，请稍后重试',
+    },
     brandTitle: 'InkTitle',
     brandAria: '返回策略页',
     previewCaption: '标题预览',
@@ -178,6 +185,13 @@ window.INK_I18N = {
     },
   },
   en: {
+    history: {
+      label:'Title history and undo', info:'Title changes stay on this device. Search up to 100 recent matches for this account.',
+      find:'Search', query:'Search past and current titles', undo:'Undo selected', empty:'No matches', refresh:'Refresh', health:'Activity',
+      ask:'Restore {n} selected titles?', safe:'Only unchanged titles can be restored. Manual edits and active chats are skipped.',
+      done:'Restored {ok}, skipped {skip}', summary:'Last {n} events · {calls} requests · {keep} local keeps',
+      waiting:'Loading…', noTitle:'Untitled', failed:'Could not load. Please try again.',
+    },
     brandTitle: 'InkTitle',
     brandAria: 'Back to Strategy',
     previewCaption: 'Preview',

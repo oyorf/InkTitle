@@ -169,16 +169,16 @@ class CLIUnavailable(RuntimeError):
 @contextmanager
 def startup_timeout(proc, seconds):
     """Bound just the handshake. The model and the Stop hook have separate deadlines."""
-    if sys.platform != "darwin":
-        yield
-        return
     expired = threading.Event()
 
     def expire():
         expired.set()
         # A launcher may have exited with another process still holding stdout.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            if sys.platform == "darwin":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
         except ProcessLookupError:
             pass
 

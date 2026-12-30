@@ -82,8 +82,9 @@ def index_reads(change):
          patch.object(m,"generate_turn_fields",return_value=output), patch.object(m,"name_events",wraps=m.name_events) as read:
         m.hook(event, server, rules)
         submit = read.call_count
-        event["ticket"] = m.read(m.state_path(server.tid))["ticket"]
-        m.early(event, server, rules)
+        event["ticket"] = m.read(m.state_path(server.tid)).get("ticket")
+        if event["ticket"]:
+            m.early(event, server, rules)
         return dict(submit=submit, worker=read.call_count-submit)
 
 

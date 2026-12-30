@@ -322,37 +322,44 @@ def forward():
         print(line, flush=True, end="")
 def send(**obj):
     print(json.dumps(obj),flush=True)
-def record(name):
+timers = {}
+models = {}
+def record(name,tid):
     with (Path.home() / name).open("a") as f:
-        print(os.getpid(), file=f)
-def complete():
-    send(method="item/completed", params=dict(threadId="private", turnId="naming",
+        print(tid, file=f)
+def complete(tid):
+    send(method="item/completed", params=dict(threadId=tid, turnId="turn-"+tid,
         item=dict(type="agentMessage",text=json.dumps(dict(topic="最新任务",scope="测试",should_update=True)))))
-    send(method="turn/completed",params=dict(threadId="private",turn=dict(id="naming",status="completed")))
+    send(method="turn/completed",params=dict(threadId=tid,turn=dict(id="turn-"+tid,status="completed")))
 threading.Thread(target=forward,daemon=True).start()
 for line in sys.stdin:
     req = json.loads(line)
     method, params = req["method"], req.get("params", {})
     if method == "thread/start":
         assert params["ephemeral"] and params["isolatedDynamicTools"] and not params["environments"]
-        model = params["model"]
-        send(id=req["id"],result=dict(thread=dict(id="private")))
+        tid = "private-" + str(req["id"])
+        models[tid] = params["model"]
+        send(id=req["id"],result=dict(thread=dict(id=tid)))
     elif method == "turn/start":
         assert params["outputSchema"]["additionalProperties"] is False
-        assert params["threadId"] == "private" and params["summary"] == "none"
+        tid = params["threadId"]
+        assert tid in models and params["summary"] == "none"
+        model = models[tid]
         turn = json.loads(params["input"][0]["text"])["turn"]
         assert turn["latestUserMessage"] == "测试消息" and "photo.png" not in turn["request"]
         if model == "gpt-6.1-terra":
             assert params["effort"] == "none"
-        record("calls")
-        send(id=req["id"],result=dict(turn=dict(id="naming")))
-        timer = threading.Timer(float(os.environ["INK_TEST_DELAY"]), complete)
+        delay = float((Path.home() / "fixture-delay").read_text())
+        record("calls",tid)
+        send(id=req["id"],result=dict(turn=dict(id="turn-"+tid)))
+        timer = timers[tid] = threading.Timer(delay, complete, args=(tid,))
         timer.daemon = True
         timer.start()
     elif method == "turn/interrupt":
-        assert params == dict(threadId="private", turnId="naming")
-        timer.cancel()
-        record("cancelled")
+        tid = params["threadId"]
+        assert params["turnId"] == "turn-"+tid
+        timers[tid].cancel()
+        record("cancelled",tid)
         send(id=req["id"],result={})
     else:
         print(line,file=real.stdin,end="",flush=True)
@@ -371,7 +378,7 @@ real.wait()
                source="vscode", thread_source="user", cli_version="0.179.0", model_provider="openai")
 
         def next_turn(delay, attachment=False):
-            os.environ["INK_TEST_DELAY"] = str(delay)
+            (root / "fixture-delay").write_text(str(delay))
             if event["session_id"] == tid:
                 record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
             prompt = "测试消息"
@@ -412,6 +419,7 @@ real.wait()
             assert elapsed < 1.5, elapsed
             wait_for(lambda: len(pids(calls)) == expected + 1)
         assert pids(cancelled) == pids(calls)[:2]
+        assert len(set(pids(calls))) == 3
         assert not list(m.name_events(tid))
         print(f"PASS  worker launched in {launch:.3f}s, two model interrupts observed, last within {elapsed:.3f}s")
         time.sleep(.6)

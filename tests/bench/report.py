@@ -116,7 +116,14 @@ def analyze(folder):
                     and by_role["hook"]["pid"]==by_role["worker"]["ppid"]==by_role["hook.codex"]["ppid"]
                     and by_role["worker"]["pid"]==by_role["worker.codex"]["ppid"]
                     and by_role["hook"]["ppid"]==by_role["stop"]["ppid"])
-        peak = max((e["rss"] for e in window if e["kind"] == "sample"),default=0)
+        samples = [e for e in window if e["kind"] == "sample"]
+        resident = [e for e in events if e["kind"]=="resident"]
+        service = [e.get("service", {}) for e in samples]
+        if config["version"] != "1.3.7":
+            complete = (all(roles.count(r)==1 for r in ("hook","stop"))
+                        and by_role["hook"]["ppid"] == by_role["stop"]["ppid"]
+                        and any("inkd" in pair and "inkd.codex" in pair for pair in service))
+        peak = max((e["rss"] for e in samples),default=0)
         changed = [w for w in host["writes"] if when <= w["at"] < row["end"]+1250]
         write = changed[0]["at"] if changed else None
         synced = None
@@ -132,7 +139,8 @@ def analyze(folder):
                            decision=round(issued-when,1) if issued else None,
                            job=round(issued-claimed,1) if claimed and issued else None,
                            calls=row.get("naming_calls", 1 if claimed and issued and config["version"]=="1.3.7" else None),
-                           codex_seen=sum(role.endswith(".codex") for role in roles),
+                           codex_seen=sum(role.endswith(".codex") for role in roles)
+                           + sum(e["role"].endswith(".codex") and when<=e["start"]<row["end"] for e in resident),
                            peak_mib=round(peak/2**20,1) if complete else None, synced_5s=synced,
                            hook_errors=sum(e["status"]!="completed" for e in ends), title=row["title"]))
     auto = [r for r in output if r["expect"] != "protected"]

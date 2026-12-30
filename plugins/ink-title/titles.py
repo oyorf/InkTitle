@@ -1,15 +1,35 @@
 """InkTitle core: Codex Desktop title helper, dual-track hooks, and batch organizer. Python 3.9+."""
+import os
+import sys
+
+# Fast hook path. Avoid loading the CLI, renderer, model catalog and SQLite in
+# the transient client. The original entrypoints remain the direct fallback.
+_input_event = None
+if __name__ == "__main__" and len(sys.argv) == 2 and sys.argv[1] in ("hook", "stop"):
+    import json
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import ipc
+    if sys.platform == "win32":
+        for _stream in (sys.stdin, sys.stdout):
+            _stream.reconfigure(encoding="utf-8")
+    try:
+        _input_event = json.load(sys.stdin)
+        _response = ipc.dispatch(sys.argv[1], _input_event)
+    except (OSError, TypeError, ValueError, AttributeError):
+        _response = {}
+    if _response is not None:
+        print(json.dumps(_response, ensure_ascii=False))
+        sys.exit(0)
+
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import queue
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import threading
@@ -20,6 +40,9 @@ sys.path.insert(0, str(ROOT))
 import strategies
 import folders
 import runtime
+import journal
+import title_index
+import signals
 
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 DATA = HOME / "ink-title"
@@ -46,6 +69,8 @@ def save(path, obj):
         for attempt in range(5):
             try:
                 os.replace(f.name, path)
+                if path.parent == DATA / "threads" and path.suffix == ".json":
+                    journal.transition(DATA, path.stem, obj)
                 return
             except PermissionError:
                 if not runtime.WINDOWS or attempt == 4:
@@ -348,7 +373,7 @@ class Server:
                     if msg.get("method") == "turn/completed" and params["turn"]["id"] == turn:
                         if params["turn"]["status"] != "completed":
                             raise RuntimeError("标题生成未完成")
-                        result.put(json.loads(text))
+                        result.put(json.loads(_strip_json_fences(text)))
                         return
                 raise RuntimeError("标题生成连接已关闭")
             except Exception as exc:
@@ -496,15 +521,7 @@ def active_or_completed(turns, turn):
 
 
 def name_events(tid):
-    path = HOME / "session_index.jsonl"
-    if not path.is_file():
-        return
-    with path.open(encoding="utf8") as f:
-        for line in f:
-            if tid in line:
-                item = json.loads(line)
-                if item.get("id") == tid:
-                    yield item
+    return iter(title_index.snapshot.events(HOME / "session_index.jsonl", tid))
 
 
 def name_revision(events):
@@ -721,7 +738,7 @@ def request_snippet(text, limit=240):
         if not marker:
             return ""
         text = text[marker.end():].strip()
-    return text[:limit]
+    return signals.snippet(text, limit)
 
 
 def launch_worker(event, cli=None):
@@ -771,7 +788,24 @@ def _submit(server, r, tid, turn, cwd, prompt=""):
     path = state_path(tid)
     state = read(path) if path.exists() else {}
     if state.get("locked"):
-        return {}
+        # A late Desktop log can prove an *unchanged* initial revision later.
+        # Never reconsider a confirmed user edit or an ambiguous history.
+        proof = state.get("unverified")
+        if not proof:
+            return {}
+        evidence = list(name_events(tid))
+        if len(evidence) != 1 or name_revision(evidence) != proof:
+            return {}
+        original = server.thread(tid)
+        if (not desktop(original) or original["id"] != tid
+                or not may_adopt(server,original,original.get("name"),evidence)):
+            return {}
+        state = {}
+    owner = getattr(server, "service_id", None)
+    if owner and state.get("owner") and state.get("owner") != owner and state.get("ticket"):
+        for key in ("job", "ticket", "owner"):
+            state.pop(key, None)
+        save(path, state)
     # Desktop turn IDs are UUIDv7. A delayed submission must not cancel a
     # later one merely because its process acquired this lock last.
     if state.get("turn") and state["turn"] != turn:
@@ -813,6 +847,14 @@ def _submit(server, r, tid, turn, cwd, prompt=""):
         if not may_adopt(server, t, name, events):
             return {}
         resumed = bool(t and not first_turn(initial_turns(server, t), turn))
+    # Only a proven, complete, unchanged managed title can skip a model.
+    # A short steer during a running generation may refine a new topic.
+    if (managed and state.get("issued") and state.get("written")
+            and not state.get("attempted") and signals.continuation(prompt)
+            and not strategies.incomplete_fields(r, name, marker_key(r, cwd))
+            and state.get("rule_version", naming_revision(r)) == naming_revision(r)):
+        save(path, dict(state, turn=turn, request_key=request_key, reason="continuation"))
+        return {}
     inline = r["naming_mode"] == "follow"
     pending = {
         "turn": turn,
@@ -827,6 +869,8 @@ def _submit(server, r, tid, turn, cwd, prompt=""):
         pending["written"] = True
     if not inline:
         pending.update(config_revision=naming_revision(r), ticket=str(uuid4()))
+        if owner:
+            pending["owner"] = owner
         if request_key:
             pending["request_key"] = request_key
     save(path, pending)
@@ -917,26 +961,34 @@ def _exec_codex_json(model, effort, prompt, timeout=65, *, cli, allow_effort_fal
                 cwd=tmp, env=env, text=True, encoding="utf-8", errors="replace",
                 start_new_session=not runtime.WINDOWS, **runtime.NO_WINDOW,
             )
+            # Exactly one communicate call owns both pipes. The caller only
+            # polls a completion event, so cancellation never replays stdin.
+            finished = threading.Event()
+            failure = []
+            def communicate():
+                try:
+                    proc.communicate(input=prompt)
+                except BaseException as exc:
+                    failure.append(exc)
+                finally:
+                    finished.set()
+
+            reader = threading.Thread(target=communicate, daemon=True)
+            reader.start()
             try:
-                # Only the owner signals its own child. Resume communicate
-                # after each check without resending the prompt.
-                payload = prompt
-                while True:
-                    try:
-                        proc.communicate(input=payload, timeout=min(POLL_SECONDS, rem) if check else rem)
-                        break
-                    except subprocess.TimeoutExpired:
-                        payload = None
-                        if check:
-                            check()
-                        rem = deadline - time.monotonic()
-                        if rem <= 0 or not check:
-                            raise
-            except BaseException as exc:
+                while not finished.wait(min(POLL_SECONDS, rem) if check else rem):
+                    if check:
+                        check()
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        raise TimeoutError("模型生成超时")
+                if check:
+                    check()
+                if failure:
+                    raise failure[0]
+            except BaseException:
                 runtime.stop_model(proc)
-                proc.communicate()
-                if isinstance(exc, subprocess.TimeoutExpired):
-                    raise TimeoutError("模型生成超时") from exc
+                reader.join(timeout=1)
                 raise
             if check:
                 check()
@@ -1020,14 +1072,15 @@ def release_ticket(tid, ticket):
         ending_path(ticket).unlink(missing_ok=True)
 
 
-def stop(event, r):
+def stop(event, r, *, waiters=None, received=None):
     # Never start a model or an app-server on the response completion path.
     if (not r["enabled"] or r["naming_mode"] != "parallel" or event.get("hook_event_name") != "Stop"
             or event.get("stop_hook_active") or event.get("agent_id") or event.get("agent_type")):
         return {}
     path = state_path(event["session_id"])
     turn = uid(event["turn_id"])
-    deadline = stop_clock() + STOP_WAIT if r["wait_for_title"] else None
+    deadline = ((received if received is not None else stop_clock()) + STOP_WAIT
+                if r["wait_for_title"] else None)
     version = naming_revision(r)
     config = file_version(CONFIG)
     ticket = None
@@ -1048,6 +1101,8 @@ def stop(event, r):
                 deadline = read(signal)
             except FileNotFoundError:
                 save(signal, deadline)
+            if waiters and ticket in waiters:
+                waiters[ticket][1].set()
             if read(path).get("ticket") != ticket:
                 signal.unlink(missing_ok=True)
                 break
@@ -1064,7 +1119,11 @@ def stop(event, r):
         remaining = deadline - stop_clock()
         if remaining <= 0:
             break
-        time.sleep(min(.02, remaining))
+        done = (waiters or {}).get(ticket)
+        if done is None:
+            time.sleep(min(.02, remaining))
+        elif done[0].wait(min(.2, remaining)):
+            break
     return {}
 
 
@@ -1144,17 +1203,20 @@ def early(event, server, r):
                     stamp = parse_stamp(events[0]["updated_at"])
                     # The desktop log recording the name/set response can trail
                     # the index write. Give it a moment without holding a lock.
-                    for attempt in range(6):
+                    for pause in (.04, .04, .04, .04, .04, .08, .16, .32, .48, .36, None):
                         if read(path) != state or changed() or expired():
                             raise Superseded
                         if desktop_generated(tid, stamp, creator=creator):
                             system_seen = True
                             return
-                        if attempt < 5:
-                            time.sleep(POLL_SECONDS)
+                        if pause is not None:
+                            time.sleep(pause)
                 with thread_lock(tid):
                     if read(path) == state:
-                        save(path, {"locked": True})
+                        locked = dict(locked=True)
+                        if not state.get("candidate") and len(events) == 1:
+                            locked.update(unverified=name_revision(events), reason="awaiting_evidence")
+                        save(path, locked)
                 raise Superseded
 
     try:
@@ -1163,11 +1225,14 @@ def early(event, server, r):
         turn_data["branch"] = git_branch(cwd) if "{branch}" in r["template"] else ""
         check()
         attempted = True
+        start_generation = time.monotonic()
+        journal.trace(DATA,tid,turn,"request",eff_model)
         fields = generate_turn_fields(
             r, turn_data, server=server, model=eff_model, effort=eff_effort, timeout=13, check=check,
             allow_effort_fallback=is_custom or codex_cfg["is_third_party"],
         )
         check()
+        journal.trace(DATA, tid, turn, "generated", ms=round((time.monotonic()-start_generation)*1000))
         unchanged = not fields.get("should_update", True) and not state.get("pending")
         if unchanged:
             title = state["candidate"]
@@ -1182,16 +1247,26 @@ def early(event, server, r):
             # Keep the proposal in memory. A fixed head start cannot prevent a
             # slow Desktop title from overwriting it. Stop can release it early.
             until = time.monotonic() + SYSTEM_TITLE_WAIT
+            delay = POLL_SECONDS
             while not system_seen and not ending.exists() and time.monotonic() < until:
                 check()
                 if not system_seen:
-                    time.sleep(POLL_SECONDS)
+                    # Back off while waiting for a late desktop title. A Stop
+                    # event wakes the warm worker immediately.
+                    wake = event.get("_ending")
+                    if wake:
+                        wake.wait(delay)
+                    else:
+                        time.sleep(delay)
+                    delay = min(.4, delay * 1.6)
             # Some clients never generate a title. prepare() will revalidate
             # the empty name and index or require a verified Desktop title.
             check()
         # Only the short commit uses locks. Panel operations take settings first too.
         with runtime.file_lock(DATA / ".settings.lock"), thread_lock(tid):
             if read(path) != state or changed() or expired():
+                return {}
+            if not journal.owns(DATA, tid, turn, registration["ticket"]):
                 return {}
             result = prepare(server, r, tid, turn, title, expired=expired)
             return {} if unchanged else result
@@ -1247,7 +1322,7 @@ def _claim_turn(server, r, tid, turn, cwd, event, state):
 
 def _render_turn(r, fields, turn_data, cwd):
     resolved_fields = {
-        "topic": fields.get("topic"),
+        "topic": signals.focus(fields.get("topic"), fields.get("scope")),
         "fallback_topic": turn_data["latestUserMessage"] or turn_data["request"],
         "scope": fields.get("scope", ""),
         "marker_key": marker_key(r, cwd),
@@ -1292,7 +1367,7 @@ def prepare(server, r, tid, turn, title, *, expired=None):
     if server.thread(tid).get("name") != current or list(name_events(tid)) != events:
         save(path, {"locked": True})
         return {"ready": False}
-    issued = dict(candidate=title, turn=turn, issued=True)
+    issued = dict(candidate=title, turn=turn, issued=True, rule_version=naming_revision(r))
     if state.get("request_key"):
         issued["request_key"] = state["request_key"]
     if title == current:
@@ -1321,6 +1396,8 @@ def prepare(server, r, tid, turn, title, *, expired=None):
         save(path, {"locked": True})
         return {"ready": False}
     save(path, written_state(issued, events, after))
+    journal.record(DATA, tid, current, title, name_revision(events), name_revision(after),
+                   "follow" if r["naming_mode"] == "follow" else "automatic")
     return {"ready": True, "title": title}
 
 
@@ -1338,6 +1415,10 @@ def write_verified(server, tid, expected, title, events=None, *, expired=None):
     if (not desktop(row) or row["id"] != tid or row.get("name") != expected or
             (events is not None and list(name_events(tid)) != events)):
         raise RuntimeError("会话标题已变化，取消改名")
+    # Do not authorize a write against a partially appended index.
+    latest = title_index.snapshot.events(HOME / "session_index.jsonl", tid, require_complete=True)
+    if events is not None and latest != events:
+        raise RuntimeError("标题索引已变化，取消改名")
     # Last reversible point. Never roll back a write already sent to Codex.
     if expired and expired():
         raise Superseded
@@ -1651,18 +1732,19 @@ def apply_batch(server, changes):
     if not isinstance(changes, list) or not (1 <= len(changes) <= 20):
         raise ValueError("每次可应用 1 至 20 条修改")
     results = []
+    batch = str(uuid4())
     for item in changes:
         try:
             tid = uid(item["id"])
             title = clean(item["title"])
             with thread_lock(tid):
-                results.append(_apply_one(server, tid, title, item))
+                results.append(_apply_one(server, tid, title, item, batch=batch))
         except Exception as exc:
             results.append({"id": str(item.get("id", "")), "ok": False, "error": str(exc)[:140]})
     return {"results": results}
 
 
-def _apply_one(server, tid, title, item):
+def _apply_one(server, tid, title, item, *, batch=None, undo=None):
     t = server.thread(tid)
     if not desktop(t) or t["id"] != tid:
         raise RuntimeError("非 Codex Desktop 主会话，已跳过")
@@ -1683,7 +1765,33 @@ def _apply_one(server, tid, title, item):
     if previous.get("turn"):
         updated["turn"] = previous["turn"]
     save(path, updated)
+    journal.record(DATA, tid, raw_expected, title, name_revision(events), name_revision(after),
+                   "undo" if undo else "batch", batch, undo)
     return {"id": tid, "ok": True, "title": title, "revision": name_revision(after)}
+
+
+def undo_history(server, ids):
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 20 or
+            any(not isinstance(k, str) for k in ids) or len(ids) != len(set(ids))):
+        raise ValueError("请选择 1 至 20 条记录")
+    results = []
+    for key in ids:
+        try:
+            record = journal.lookup(DATA, uid(key))
+            tid = uid(record["tid"])
+            with runtime.file_lock(DATA / ".settings.lock"), thread_lock(tid):
+                state = read(state_path(tid))
+                turns = server.turns(tid, limit=1)
+                if (not state.get("issued") or not state.get("written") or state.get("locked")
+                        or state.get("ticket") or state.get("name_revision") != record["rev_after"]
+                        or (turns and turns[0].get("status") in ("inProgress","running"))):
+                    raise ValueError("会话已变化或仍在进行中")
+                result = _apply_one(server, tid, record["previous"],
+                                    dict(expected=record["title"], revision=record["rev_after"]), undo=key)
+                results.append(dict(historyId=key, ok=result["ok"]))
+        except (ValueError, OSError, RuntimeError, KeyError):
+            results.append(dict(historyId=key, ok=False))
+    return dict(results=results)
 
 
 def catalog(server):
@@ -2044,7 +2152,7 @@ def main():
     if args.cmd in ("hook", "worker", "stop", "apply") and not r["enabled"]:
         return {"ready": False} if args.cmd == "apply" else {}
     if args.cmd == "stop":
-        return stop(json.load(sys.stdin), r) if r["naming_mode"] == "parallel" else {}
+        return stop(_input_event if _input_event is not None else json.load(sys.stdin), r) if r["naming_mode"] == "parallel" else {}
     if args.cmd == "rules":
         return {"path": str(CONFIG), "rules": r}
     if args.cmd in ("apply", "format"):
@@ -2061,7 +2169,7 @@ def main():
         return {}
     with Server() as server:
         if args.cmd == "hook":
-            return hook(json.load(sys.stdin), server, r, launch=lambda event: launch_worker(event, server.cli))
+            return hook(_input_event if _input_event is not None else json.load(sys.stdin), server, r, launch=lambda event: launch_worker(event, server.cli))
         if args.cmd == "preview":
             return preview(server, r, str(Path(args.cwd).resolve()), args.limit)
         tid = uid(os.environ["CODEX_THREAD_ID"])
