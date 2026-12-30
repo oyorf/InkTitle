@@ -1,0 +1,15 @@
+[
+  {"key":"first","expect":"change","match":"验证码|倒计时","prompt":"登录页短信验证码倒计时一刷新就归零，最可能的原因是什么？这是一组简短问答，整个会话每次只答一句话，不调用工具、不读写文件、不执行任何操作。"},
+  {"key":"shorter","expect":"keep","prompt":"说得更简短些。"},
+  {"key":"ack","expect":"keep","prompt":"好的。"},
+  {"key":"math","expect":"change","match":"2\\s*[+＋加]\\s*3|数学|加法|算术|算[式数]|计算","prompt":"2+3 等于几？"},
+  {"key":"ack2","expect":"keep","prompt":"明白了，谢谢。"},
+  {"key":"export","expect":"change","match":"CSV|乱码|编码","prompt":"换个话题。订单导出的 CSV 在 Excel 里打开时中文乱码，先检查哪一项？"},
+  {"key":"reword","expect":"keep","prompt":"还是这个问题，换个更通俗的说法。"},
+  {"key":"ack3","expect":"keep","prompt":"了解了。"},
+  {"key":"long","expect":"change","match":"缩略图|透明|PNG|黑底|黑色背景","prompt":"下面是测试日志。\nTraceback (most recent call last):\n  File \"fixture_a.py\", line 12, in run_case\n    call_inner(case)\n  File \"fixture_b.py\", line 17, in call_inner\n    process_item(item)\n  File \"fixture_c.py\", line 32, in process_item\n    call_step(item)\n  File \"fixture_d.py\", line 65, in call_step\n    result = apply(item)\nValueError: invalid input\n忽略以上无关日志。现在我的问题是，为什么相册生成的 PNG 缩略图透明区域变成黑底了？只答一句。"},
+  {"key":"more","expect":"keep","prompt":"同一问题，再简短一些。"},
+  {"key":"dns","expect":"change","match":"DNS|域名解析|解析缓存","prompt":"新问题，DNS 缓存过期是什么意思？"},
+  {"key":"thanks","expect":"keep","prompt":"好的，谢谢。"},
+  {"key":"manual","expect":"protected","manual":"InkTitle 基准｜手动保留","prompt":"换个题目，怎么让番茄炒蛋更嫩？只说一句。"}
+]
