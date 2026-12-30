@@ -28,11 +28,25 @@ def metrics(folder):
     for k in ("follow_submit","parallel_stop_no_wait"):
         report.check(result["isolated"][k]["n"]==120,"incomplete control")
     events = report.rows(folder/"events.jsonl")
-    service = [e for e in events if e.get("role")=="inkd" and e["kind"] in ("resident","process")]
+    # Never attribute a concurrent hook from another Codex host based on
+    # time alone. Follow the actual hook -> worker/service -> CLI parent chain.
+    processes = [e for e in events if e["kind"] in ("process","resident")]
+    hooks = report.rows(folder/"hooks.jsonl")
+    children = []
+    for row in report.rows(folder/"turns.jsonl")[:-1]:
+        start = next(h["at"] for h in hooks if h["turn"]==row["turn"] and
+                     h["method"]=="hook/started" and h["event"]=="userPromptSubmit")
+        candidates = [p for p in processes if p["role"]=="hook" and abs(p["start"]-start)<80]
+        if len(candidates)!=1:
+            continue
+        root = candidates[0]["pid"]
+        owners = {root}|{p["pid"] for p in processes if p["ppid"]==root and p["role"] in ("inkd","worker")}
+        children.extend(p["pid"] for p in processes if p["ppid"] in owners and p["role"].endswith(".codex"))
+    service = [e for e in processes if e["role"]=="inkd"]
     peak = max([e["peak"] for e in service],default=0)/1048576
     rows = json.loads((folder/"journal.json").read_text()) if (folder/"journal.json").exists() else []
     generations = [e["ms"] for e in rows if e["event"]=="generated"][::-1]
-    return dict(groups=groups, service_peak_mib=round(peak,4) if peak else None,
+    return dict(groups=groups, cli_children=len(set(children)), service_peak_mib=round(peak,4) if peak else None,
                 slot_usage=[e["detail"] for e in rows if e["event"]=="slot"][::-1],
                 cold_ms=[e["ms"] for e in rows if e["event"]=="connection" and e["ms"] is not None],
                 generated_ms=generations, trial=result)
@@ -71,7 +85,7 @@ def render(sets):
             if key=="write" and any(r["n"]!=n for r in rows):
                 entries.append(("实际写入次数",[r["n"] for r in rows]))
             for field,desc in ((("total",""),) if n==1 else (("p50","中位数"),("total","总计"),("max","最大"))):
-                entries.append((name+desc,[ms(r.get(field)) for r in rows]))
+                entries.append(((name+" "+desc).strip(),[ms(r.get(field)) for r in rows]))
         entries.append(("符合预期",[f"{d['groups'][kind]['ok']}/{n}" for d in data]))
         if kind!="protected":
             entries.append(("命名模型请求轮次",[ms(d["groups"][kind]["calls"]) for d in data]))
@@ -91,7 +105,7 @@ def render(sets):
     text.extend(["","## 资源与正确性"])
     table("指标",[
         ("命名服务峰值 MiB",["—" if d["service_peak_mib"] is None else f"{d['service_peak_mib']:.3f}" for d in data]),
-        ("自动命名 12 轮观测新增 Codex 进程数",[sum(r["codex_seen"] for r in d["trial"]["cases"][:12]) for d in data]),
+        ("自动命名 12 轮观测新增 Codex 进程数",[d["cli_children"] for d in data]),
         ("宿主钩子异常次数",[sum(r["hook_errors"] for r in d["trial"]["cases"]) for d in data]),
         ("命名生成阶段中位数",[ms(median(d["generated_ms"])) if d["generated_ms"] else "—" for d in data])
     ])

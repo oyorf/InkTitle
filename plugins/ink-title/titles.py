@@ -8,10 +8,6 @@ MAX = 8 << 20
 
 def direct(path, op, raw):
     try:
-        import _socket as socket
-    except ImportError:
-        import socket
-    try:
         uid = os.getuid()
         meta = os.lstat(path)
         if meta.st_uid != uid or meta.st_mode != 0o100600:
@@ -25,6 +21,10 @@ def direct(path, op, raw):
         folder, node = os.lstat(os.path.dirname(addr)), os.lstat(addr)
         if folder.st_uid != uid or folder.st_mode != 0o40700 or node.st_uid != uid or node.st_mode >> 12 != 12:
             return
+        try:
+            import _socket as socket
+        except ImportError:
+            import socket
         sock = socket.socket(socket.AF_UNIX)
         sock.settimeout(.25)
         sock.connect(addr)
@@ -65,7 +65,7 @@ def run_hook(action):
         msg = ipc.cold(action, raw)
     if msg is not None:
         sys.stdout.buffer.write(msg + b"\n")
-        return
+        raise SystemExit(0)
     # No server accepted the submission. Preserve offline CLI compatibility.
     import organizer_core
     organizer_core._input_event = organizer_core.json.loads(raw)

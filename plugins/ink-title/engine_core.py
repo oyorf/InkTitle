@@ -882,9 +882,11 @@ def _submit(server, r, tid, turn, cwd, prompt=""):
         if (events and events[-1].get("thread_name") == name
                 and state.get("name_revision")==name_revision(events)):
             first_only = r["update_mode"]=="first"
+            fingerprint = naming_revision(r)
             if first_only or (signals.continuation(prompt, current_title=name)
-                    and not strategies.incomplete_fields(r,name,marker_key(r,cwd))
-                    and state.get("rule_version",naming_revision(r))==naming_revision(r)):
+                    and state.get("rule_version",fingerprint)==fingerprint
+                    and (state.get("complete_for")==fingerprint
+                         or not strategies.incomplete_fields(r,name,marker_key(r,cwd)))):
                 save(path, dict(state,turn=turn,request_key=request_key,
                                 reason="first" if first_only else "continuation"))
                 return {}
@@ -1482,6 +1484,9 @@ def prepare(server, r, tid, turn, title, *, expired=None):
     if read(path) != state:
         return {"ready": False}
     issued = dict(candidate=title, turn=turn, issued=True, rule_version=naming_revision(r))
+    # Pay the template recognition cost once, not on every acknowledgement.
+    if _service and title and not strategies.incomplete_fields(r,title,marker_key(r,state.get("cwd",""))):
+        issued["complete_for"] = issued["rule_version"]
     if state.get("request_key"):
         issued["request_key"] = state["request_key"]
     if title == current:

@@ -13,7 +13,7 @@ from report import stats
 def run():
     with TemporaryDirectory(prefix="ink-cold-stop-") as tmp:
         home = Path(tmp).resolve()
-        os.environ.update(HOME=tmp,CODEX_HOME=tmp)
+        os.environ.update(HOME=str(home),CODEX_HOME=str(home))
         sys.path.insert(0,str(isolated.PLUGIN))
         import titles as m
         assert m.HOME==home

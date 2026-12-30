@@ -136,7 +136,13 @@ def stage(state):
     return "PROTECTED_EXTERNAL" if state.get("candidate") else "IDLE"
 
 
-def _event(conn, tid, turn, kind, detail="", ms=None, stamp=None):
+def _event(conn, tid, turn, kind, detail="", ms=None, stamp=None, keep_revision=None):
+    if keep_revision is not None:
+        # A no-op changes neither the owner nor the title. Never advance
+        # an old notification over a newer ticket, manual edit or revision.
+        conn.execute("""UPDATE sessions SET turn=?,updated=?,generation=generation+1
+                        WHERE tid=? AND stage='MANAGED' AND ticket IS NULL
+                        AND revision=? AND updated<=?""",(turn,stamp,tid,keep_revision,stamp))
     row = conn.execute("INSERT INTO events(ts,tid,turn,event,detail,ms) VALUES(?,?,?,?,?,?)",
                        (stamp or now(), tid, turn, kind, detail, ms))
     if row.lastrowid % 64 == 0:
@@ -157,8 +163,13 @@ def trace(root, tid, turn, kind, detail="", ms=None):
 
 def transition(root, tid, state):
     """Called under thread_lock, alongside the backward-compatible JSON snapshot."""
+    writer = _persistent
+    name = stage(state)
+    if (writer and writer.root==root and name=="MANAGED" and state.get("name_revision")
+            and state.get("reason") in ("continuation","first")):
+        writer.pending.put((tid,state["turn"],name,state["reason"],None,now(),state["name_revision"]))
+        return
     with db(root) as conn:
-        name = stage(state)
         conn.execute("""INSERT INTO sessions(tid,turn,stage,ticket,revision,updated) VALUES(?,?,?,?,?,?)
             ON CONFLICT(tid) DO UPDATE SET turn=excluded.turn,stage=excluded.stage,ticket=excluded.ticket,
             revision=excluded.revision,updated=excluded.updated,generation=generation+1""",

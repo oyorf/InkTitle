@@ -38,7 +38,7 @@ class SharedServer(m.Server):
         self.streams = {}
         self.reader = None
         self.closed = threading.Event()
-        self.pool_lock = threading.Lock()
+        self.pool_lock = threading.Condition()
         self.warm_threads = OrderedDict()
         self.spare = None
         self.profile = None
@@ -197,6 +197,7 @@ class SharedServer(m.Server):
             finally:
                 with self.pool_lock:
                     self.filling = False
+                    self.pool_lock.notify_all()
                     if not self.closing and self.profile == key and not self.spare:
                         self.spare, slot = slot, None
                 self._discard([slot])
@@ -212,7 +213,11 @@ class SharedServer(m.Server):
             self.leases[target] = token
             slot = self.warm_threads.pop(target,None)
             source = "reuse" if slot else "new"
-            if not slot and self.spare:
+            if not slot and self.filling and not self.spare:
+                # Worker only. Prefer the clean thread already being created
+                # to competing cold starts. No admission lock is held.
+                self.pool_lock.wait_for(lambda: not self.filling or self.closing, timeout=.12)
+            if not slot and self.spare and self.spare.key == key:
                 slot, self.spare = self.spare, None
                 source = "spare"
         self._discard(retired)
