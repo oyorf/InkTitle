@@ -6,102 +6,205 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> · 源码 v2.1.0 · 本地测试版 · <a href="https://github.com/oyorf/InkTitle/releases/latest">最新正式版</a>
+  <a href="plugins/ink-title/plugin.json"><img src="https://img.shields.io/badge/main-v2.2.2-7433dd" alt="源码 v2.2.2"></a>
+  <a href="https://github.com/oyorf/InkTitle/releases/latest"><img src="https://img.shields.io/github/v/release/oyorf/InkTitle?label=Release&color=534968" alt="Latest Release"></a>
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-534968" alt="Platform">
+  <img src="https://img.shields.io/badge/Codex-Desktop%20Plugin-292331" alt="Codex Desktop Plugin">
 </p>
 
 <p align="center">
-  <a href="#快速安装"><strong>快速安装</strong></a> · <a href="#标题格式">标题格式</a> · <a href="#隐私与用量">隐私</a> · <a href="docs/guide.md">使用指南</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
 </p>
 
-**InkTitle** 是一款 Codex 桌面插件，会根据当前任务自动更新侧栏里的会话标题。它提供五套预设，支持自定义标题格式和批量整理旧会话。你手动改过的标题会保留。
+<p align="center">
+  <a href="#标题格式">标题格式</a> ·
+  <a href="#快速安装"><strong>快速安装</strong></a> ·
+  <a href="#核心功能">核心功能</a> ·
+  <a href="#隐私与用量">隐私与用量</a> ·
+  <a href="#常见问题">常见问题</a> ·
+  <a href="docs/guide.md">使用指南</a>
+</p>
 
-> 这个分支用于验证 V2.1。稳定版安装提示仍指向 v1.3.7。V2 增加了本地追问判断、连接复用、历史撤销和运行记录。V2.1 按会话隔离并复用临时命名线程，改进同题追问与长间隔响应。参见 [V2.1 说明](docs/v21.md) 和 [基准复跑方法](tests/bench/README.md)。
+---
 
-## 快速安装
+**InkTitle** 是一款 Codex 桌面插件，会随当前任务更新侧栏里的会话标题。比如，发一张 DNS 报错截图，标题可以是 `🌐 网络｜DNS 查询失败`。接着问「怎么修」会沿用这个标题，换个问题查数据库锁超时，标题就会跟着换。
 
-首次安装和升级都可以把下面这段话发给 Codex 桌面端。支持 macOS 和原生 Windows，后者已做模拟测试，尚未在 Windows 实机验证。[安装检查](docs/install.md) · [Windows 使用说明](WINDOWS.md)
+- **自定义格式**　从五套预设开始，按需组合图标、模块、类型、项目简称、分支和日期，支持中英文。
+- **整理旧会话**　按目录筛选，对照原名修改建议，确认后批量应用。改名记录可以在本机搜索和撤销。
+- **保护手动改名**　检测到你手改的标题后，InkTitle 会暂停该会话的自动命名。
 
-```text
-请从这个仓库的 v1.3.7 标签安装或升级 InkTitle。
-https://github.com/oyorf/InkTitle
-
-请按 docs/install.md 检查系统、依赖、脚本和钩子。
-如果已安装，先核对版本和插件市场路径，保留个人设置。
-替换已有安装或市场前先问我，遇到冲突先停下。
-按 docs/install.md 中对应平台的步骤安装。
-安装后核对版本和启用状态，告诉我需要保留哪个目录。
-钩子由我自己审核和信任。
-```
-
-保留注册为本地插件市场的目录。安装或升级后，完全退出并重新打开 Codex，在「设置 → 钩子」里逐项审核 InkTitle 的 `UserPromptSubmit` 和 `Stop`，确认后再信任。
-
-在新对话里发送 **「打开 InkTitle 设置」**，确认面板顶部显示 **v1.3.7**。你可以在这里更改命名规则、选择模型或关闭自动命名。[查看隐私与用量](#隐私与用量)
+**v2.2.2** 改进了[截图和文件命名](#截图和文件命名)。新对话里，给截图配上文字说明时，InkTitle 会等 Codex 写入默认标题或回答结束，再写入正式标题。如果系统标题随后又覆盖了它，InkTitle 会核对桌面日志和改名记录。确认来源后，插件会恢复刚生成的标题，无需再次调用模型。
 
 ## 标题格式
 
-默认按模块命名。以修复验证码失效为例，五套预设的效果如下。
+默认使用 **按模块聚焦**。同一个任务可以用五种格式显示。
 
 | 命名策略 | 标题示例 |
 | --- | --- |
-| 按模块聚焦 | 登录页｜修复验证码失效 |
-| 图标 + 任务 | 🔑 修复验证码失效 |
-| 按任务性质 | [修Bug] 修复验证码失效 |
-| 按 Git 分支 | fix/login · 修复验证码失效 |
-| 极简最新主线 | 修复验证码失效 |
+| 按模块聚焦（默认） | `登录页｜修复验证码失效` |
+| 图标 + 任务 | `🔑 修复验证码失效` |
+| 按任务性质 | `[修Bug] 修复验证码失效` |
+| 按 Git 分支 | `fix/login · 修复验证码失效` |
+| 极简最新主线 | `修复验证码失效` |
 
-还可以在「格式积木」里自己搭配。比如选中图标、模块和任务，标题就可以是 **🎨 设置页｜暗色主题与双栏预览**。标题支持中文和英文。
+也可以通过 **格式积木** 或自定义模板自由拼接字段，例如组合「图标 + 模块 + 任务」生成 `🎨 设置页｜暗色主题与双栏预览`。
 
-![InkTitle 设置面板，包含五套预设、标题预览和自定义格式积木](previews/dark-918.png)
+![InkTitle 设置面板：五套预设、实时标题预览与格式积木](previews/dark-918.png)
 
-### 短消息和换题
+<details>
+<summary>查看更多界面截图（批量整理、多项目标识）</summary>
 
-短消息也会按所选格式命名。发一句「测试」，默认可以得到 **对话｜测试**，加上图标后是 **🧪 对话｜测试**。模型漏填所选的模块或图标时，InkTitle 会在本地按主题补齐。没有 Git 分支时会省略分支。
+<br>
 
-「通用 → 更新时机」默认选「主题变化」。比如发完「测试」又问「2+3 等于几」，这算新问题，会换标题。同一件事的追问会沿用原名。只想命名一次，可以选「仅首次」。
+| 批量整理：对照原名编辑建议标题 | 多项目标识：在「最近」视图区分项目 |
+| :---: | :---: |
+| <img src="previews/organize.png" alt="批量整理建议标题核对界面（模拟数据）" width="380"> | <img src="previews/markers-dark.png" alt="项目标识设置与视图对比（模拟数据）" width="380"> |
 
-升级不会批量改动旧会话。后续命名时，只有能确认由 InkTitle 写入、未经手改且能识别缺项的旧标题，才会补齐格式。
+<sub>以上界面使用模拟数据。更多界面预览见 <a href="docs/guide.md">使用指南</a>。</sub>
 
-消息带附件时，InkTitle 会从 Codex 的附件列表后提取你写的说明。没有说明时，会跳过这份列表，避免把文件路径当作标题。
+</details>
 
-### 项目简称
+## 快速安装
 
-在「最近」里查看多个项目的会话时，可以给标题加上项目简称，例如 **商城｜修复登录** 和 **博客｜修复登录**。按项目分组时，文件夹名已经可见，可以省去简称。
+需要 Codex 桌面端、可用的 Codex CLI 和 Python 3.9 或更高版本。macOS 已实测，原生 Windows 已通过模拟测试，尚未在 Windows 实机验证。详见 [Windows 使用说明](WINDOWS.md)。
 
-在「标识」里设置文件夹的简称。切换侧栏视图不会自动改变标题。[查看两种视图的对比](tests/marker-views/README.md)
+### 让 Codex 安装或升级
 
-## 侧栏还显示旧标题时
+把下面这段话发给 Codex 桌面端，即可安装本页对应的源码版本。
 
-打开设置，点击 **「补刷异常标题」**。数字只统计 InkTitle 确认写入、当前账号的本机侧栏仍显示旧名的会话。没有异常时按钮置灰。点击会向当前 Codex 对话发送一次补刷请求，可能消耗模型用量。插件只读侧栏记录，保留已有标题内容。[查看检测范围和重试方式](docs/guide.md#补刷异常标题)
+```text
+请从 https://github.com/oyorf/InkTitle 的 main 分支安装或升级 InkTitle，先确认插件版本为 2.2.2，再按 docs/install.md 完成环境检查和安装。保留我的配置，钩子由我自行审核。
+```
 
-## 整理旧会话
+> [!NOTE]
+> 如果想安装 [GitHub 最新发布版](https://github.com/oyorf/InkTitle/releases/latest)，请指定对应的版本标签。发布版和 `main` 的版本可能不同。
 
-只想整理一次，可以先关掉「自动命名」。
+### 手动安装
 
-1. 打开「整理」，选一个目录，勾选想改的会话。
-2. 点击「生成建议标题」，对照原名检查。可以直接编辑建议，也可以取消勾选。
-3. 点击「应用」，只写入你勾选且有变化的标题。
+<details>
+<summary>展开查看 macOS / Windows 手动安装命令</summary>
 
-[选择会话](previews/organize-select.png) · [核对建议](previews/organize.png) · [查看结果](previews/organize-done.png)（均为模拟数据）
+**macOS**（克隆到固定目录并保留该目录作为本地插件市场）
+
+```sh
+git clone --branch main https://github.com/oyorf/InkTitle.git
+cd InkTitle
+zsh ./install.sh --check && zsh ./install.sh
+```
+
+**原生 Windows（PowerShell）**
+
+```powershell
+git clone --branch main https://github.com/oyorf/InkTitle.git
+cd InkTitle
+py -3 -B -X utf8 install_windows.py --launcher "py -3" --check
+if ($LASTEXITCODE -ne 0) { throw "InkTitle check failed" }
+py -3 -B -X utf8 install_windows.py --launcher "py -3"
+```
+
+也可以在下载仓库后直接双击根目录的 `Install InkTitle.command`（macOS）或 `Install InkTitle.cmd`（Windows）。更多细节见 [docs/install.md](docs/install.md)。
+
+</details>
+
+### 完成启用
+
+1. 保留注册为本地插件市场的目录，完全退出并重新打开 Codex。
+2. 在 **设置 → 钩子** 逐项审核 InkTitle 的 `SessionStart`、`UserPromptSubmit` 和 `Stop`。确认内容后再信任。升级后可能需要重新审核。
+3. 新建对话并发送 **「打开 InkTitle 设置」**。按上面的源码提示安装后，面板顶部应显示 **v2.2.2**。
+
+## 核心功能
+
+### 截图和文件命名
+
+默认的并行模式会在你发送消息时分析本轮材料。只发一张报错截图，或者直接拖入一份日志，只要信息足够，InkTitle 就会写入标题。图片附有明确指令时，标题会结合你的要求，比如 `🔑 登录页｜验证码按钮圆角与禁用态`。
+
+如果文件名或画面不足以说明主题，InkTitle 可以在回答结束时结合最终回复定名或修正初名。工具执行期间的进度消息不会触发命名请求。
+
+### 标题历史与撤销
+
+在 **通用 → 标题历史与撤销** 搜索新旧标题，勾选记录，点击 **撤销选中**。InkTitle 会复核当前标题和写入记录，跳过已被手改或仍在进行的会话。**运行记录** 可以查看最近的命名请求、沿用原名的次数和异常。
+
+### 批量整理旧会话
+
+关掉右上角的 **自动命名** 后，仍然可以整理旧会话。
+
+1. 在面板中切换到 **整理**，选择项目目录并勾选需要整理的会话。
+2. 点击 **生成建议标题**，对照原名直接编辑建议，或取消勾选不想改动的条目。
+3. 点击 **应用**，仅写入已勾选且确有变化的标题。
+
+### 多项目标识
+
+习惯在侧栏 **最近** 视图跨仓库切换时，可在 **标识** 页为常用文件夹设置简称（如 `商城｜修复登录`、`博客｜修复登录`）。习惯按项目分组浏览时保持关闭即可，避免重复显示文件夹名。[查看两种视图对比](tests/marker-views/README.md)
+
+### 手动修改保护
+
+只要你手动修改过某条会话的标题，InkTitle 会自动暂停该会话的自动命名。需要恢复时，在面板右上角打开 **已暂停会话** 一键恢复即可，当前标题保持不变。
 
 ## 隐私与用量
 
-InkTitle 在本机运行，通过 Codex 接口更新标题。在「通用 → 命名模式」选择并行模式或跟随模式，默认使用并行模式。
+InkTitle 的后台服务在本机运行。需要模型时，Codex 会把命名材料发给你配置的模型服务。你可以在 **通用 → 命名模式** 中选择工作方式。
 
-使用 GPT-6.1 Terra 命名时，推理强度默认选「关闭」。升级会保留已保存的档位。想切换时，打开「通用 → 推理强度」即可。此设置只影响标题生成，当前对话的推理强度保持不变。
+| 命名模式 | 工作方式 | 用量说明 |
+| --- | --- | --- |
+| **并行模式**（默认） | 明确的同题确认和简短改述可在本机沿用原名。其他请求在后台与主回答并行处理 | 单独计算命名用量，可以独立选择模型和推理强度。附件收尾精修可能额外调用模型 |
+| **跟随模式** | 在当前消息中附加命名指令，由正在对话的模型处理 | 不发起独立命名请求 |
 
-- **跟随模式**会在发消息时附加命名提示，由正在对话的模型处理，不单独发起起名请求。
-- **并行模式**先在本机识别明确的确认与简短改述。需要生成标题时，单独请求模型，和回答同时进行。同一会话连续发消息时，只保留最新任务。已发出的请求仍可能消耗模型用量。
-- **批量整理**在点击「生成建议标题」时就会发送所选会话的标题、对话片段和项目等信息。即使最后没有点「应用」，也会消耗模型用量。
+- **附件**　并行模式最多向支持视觉的命名模型发送两张本地图片，每张不超过 20 MiB，使用低细节模式。还可能发送配文、文本摘录、文件名或最终回复摘要。自定义模型只接收文本。低细节图片和过滤后的文本仍可能包含敏感信息。
+- **批量整理**　点击「生成建议标题」就会把所选会话的标题、片段和项目信息发给模型，即使不应用也会产生用量。
+- **本地数据**　个人规则、改名前后的标题和运行记录保存在 `$CODEX_HOME/ink-title/`，默认目录为 `~/.codex/ink-title/`。分享导出的配置前，请检查个人规则和本地路径。
 
-并行模式下，**「通用 → 回答结束时等待标题」默认开启**。若标题还没写好，回答结束时最多再等 5 秒，帮助侧栏刷新。超时会取消尚未提交的命名，已经提交给 Codex 的改名不会撤回。关闭后不等待，后台继续命名，标题可能稍后显示。
+[钩子定义](plugins/ink-title/hooks/hooks.json) · [命名逻辑](plugins/ink-title/engine_core.py) · [附件处理](plugins/ink-title/attachments.py)
 
-导出的配置可能含本地路径和个人规则，分享前请检查。[钩子定义](plugins/ink-title/hooks/hooks.json) · [标题处理代码](plugins/ink-title/titles.py)
+## 常见问题
 
-## 卸载
+<details>
+<summary>为什么回答结束时有时会多等一会儿？</summary>
+
+并行模式默认开启 **通用 → 回答结束时等待标题**。如果标题还没写好，InkTitle 最多再等 5 秒，便于 Codex 刷新侧栏。关闭后回答立即结束，标题可能稍后显示。超时后，附件精修和已提取文本的命名仍可在后台完成。
+
+</details>
+
+<details>
+<summary>侧栏还显示旧标题怎么办？</summary>
+
+打开 InkTitle 设置，点击右上角的 **补刷异常标题**。该按钮只统计已确认写入但本机侧栏仍显示旧名的会话（无异常时置灰），点击后会通过当前 Codex 对话重新应用已保存的标题（可能消耗模型用量）。详见 [使用指南 · 补刷异常标题](docs/guide.md#补刷异常标题)。
+
+</details>
+
+<details>
+<summary>升级版本会影响我已有的历史会话吗？</summary>
+
+不会。升级不会批量改动旧会话标题，也会保留你的个人配置和手动改名保护记录。
+
+</details>
+
+<details>
+<summary>短消息、追问、带附件的消息会怎么命名？</summary>
+
+- 「更新时机」默认为 **主题变化**，同一任务的追问沿用原名，切换新问题时才会换题。只想起一次名可改为 **仅首次**。
+- 短消息同样会按所选格式命名。附件会结合配文和可用的图片或文本信息命名。
+
+详细行为说明见 [使用指南 · 标题何时更新](docs/guide.md#标题何时更新)。
+
+</details>
+
+<details>
+<summary>如何卸载 InkTitle？</summary>
+
+在终端依次运行以下两条命令。
 
 ```sh
 codex plugin remove ink-title@ink-title
 codex plugin marketplace remove ink-title
 ```
 
-卸载会保留已改过的标题和本地配置。查看[配置位置与开发测试](docs/guide.md#本地配置与调试)。
+卸载会保留已修改过的会话标题和本地配置文件（默认位于 `~/.codex/ink-title/rules.json`）。
+
+</details>
+
+## 更多文档
+
+- [使用指南](docs/guide.md) — 策略模板语法、模型与推理设置、补刷机制、本地配置与开发测试
+- [安装检查说明](docs/install.md) — macOS 与 Windows 的完整安装核对流程
+- [Windows 使用说明](WINDOWS.md) — 原生 Windows 运行环境与实机验证清单
+- [性能与回归测试](tests/bench/README.md) — 宿主首读、附件命名与纯文本对照
