@@ -31,9 +31,9 @@ window.INK_I18N = {
       timeout: '响应超时', unsupported: '接口不兼容', status: '读取状态失败',
     },
     trust: {
-      modified: ['待审核', '更新后需重新授权。请到 Codex 设置 → Hooks，重新审核 InkTitle 的 UserPromptSubmit 和 Stop。'],
-      untrusted: ['待审核', '请到 Codex 设置 → Hooks，审核并信任 InkTitle 的 UserPromptSubmit 和 Stop。'],
-      disabled: ['未启用', '请到 Codex 设置 → Hooks，启用 InkTitle 的 UserPromptSubmit 和 Stop。'],
+      modified: ['待审核', '更新后需重新授权。请到 Codex 设置 → Hooks，重新审核 InkTitle 的 SessionStart、UserPromptSubmit 和 Stop。'],
+      untrusted: ['待审核', '请到 Codex 设置 → Hooks，审核并信任 InkTitle 的 SessionStart、UserPromptSubmit 和 Stop。'],
+      disabled: ['未启用', '请到 Codex 设置 → Hooks，启用 InkTitle 的 SessionStart、UserPromptSubmit 和 Stop。'],
       missing: ['未检测到', '未检测到 InkTitle 钩子，请确认插件已安装并启用。'],
     },
     efforts: {
@@ -88,7 +88,7 @@ window.INK_I18N = {
       followHint: '由当前对话生成标题，不单独发起请求。',
       waitTitle: '回答结束时等待标题',
       waitHelpLabel: '查看等待标题的说明',
-      waitHelp: '受 Codex 桌面端的限制，回答结束后才写入的标题可能不会立即显示在侧栏。开启后，回答结束时最多再等 5 秒，标题写好就结束。超时会取消本次命名，保留原标题。关闭后不等待，仍在后台命名。',
+      waitHelp: '受 Codex 桌面端的限制，回答结束后才写入的标题可能不会立即显示在侧栏。开启后，回答结束时最多再等 5 秒，标题写好就结束。超时会取消尚未提交的普通纯文字命名，附件精修和提取文本的命名可以继续。关闭后不等待，仍在后台命名。',
       modeFirst: '仅首次',
       modeTopic: '主题变化',
       model: '生成模型',
@@ -215,9 +215,9 @@ window.INK_I18N = {
       timeout: 'Timed out', unsupported: 'Incompatible interface', status: 'Status unavailable',
     },
     trust: {
-      modified: ['Review', 'After an update, review InkTitle UserPromptSubmit and Stop in Codex Settings → Hooks.'],
-      untrusted: ['Review', 'Review and trust InkTitle UserPromptSubmit and Stop in Codex Settings → Hooks.'],
-      disabled: ['Disabled', 'Enable InkTitle UserPromptSubmit and Stop in Codex Settings → Hooks.'],
+      modified: ['Review', 'After an update, review InkTitle SessionStart, UserPromptSubmit and Stop in Codex Settings → Hooks.'],
+      untrusted: ['Review', 'Review and trust InkTitle SessionStart, UserPromptSubmit and Stop in Codex Settings → Hooks.'],
+      disabled: ['Disabled', 'Enable InkTitle SessionStart, UserPromptSubmit and Stop in Codex Settings → Hooks.'],
       missing: ['Missing', 'No InkTitle hooks found. Check that the plugin is installed and enabled.'],
     },
     efforts: {
@@ -267,7 +267,7 @@ window.INK_I18N = {
       updateMode: 'Update Timing',
       waitTitle: 'Wait for title at reply end',
       waitHelpLabel: 'About waiting for a title',
-      waitHelp: 'Codex Desktop may take time to show titles saved after a reply ends. Wait up to 5 more seconds for the title to help the sidebar refresh. If time runs out, naming is canceled and the original title stays. Turn this off to finish immediately and let naming continue in the background.',
+      waitHelp: 'Codex Desktop may take time to show titles saved after a reply ends. Wait up to 5 more seconds for the title to help the sidebar refresh. On timeout, pending plain-text requests are canceled. Attachment refinements and extracted-text jobs can finish later. Turn this off to finish immediately and let naming continue in the background.',
       modeFirst: 'First only',
       modeTopic: 'Topic shift',
       model: 'Title Model',

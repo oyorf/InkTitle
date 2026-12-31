@@ -43,6 +43,9 @@ class SharedServer(m.Server):
         self.spare = None
         self.profile = None
         self.filling = False
+        self.visual_in_use = 0
+        self.generations = {}
+        self.streaming = {}
         self.leases = {}
         self.closing = False
         self.startup_args = STRIPPED_APP_SERVER_ARGS
@@ -98,6 +101,13 @@ class SharedServer(m.Server):
                 with self.guard:
                     if "method" not in obj:
                         channel = self.pending.get(obj.get("id"))
+                    elif obj.get("method")=="item/agentMessage/delta":
+                        params = obj.get("params") or {}
+                        tid = params.get("threadId")
+                        if tid in self.streams:
+                            # Remember only the turn ID, never retain partial text.
+                            self.streaming[tid] = params.get("turnId")
+                        continue
                     elif obj.get("method") in ("item/completed", "turn/completed"):
                         channel = self.streams.get((obj.get("params") or {}).get("threadId"))
                     else:
@@ -185,13 +195,15 @@ class SharedServer(m.Server):
     def _refill(self, key, instructions):
         # No user data enters a spare. Never return a used thread to this slot.
         with self.pool_lock:
-            if self.closing or self.filling or self.spare or key != self.profile:
+            if self.closing or self.filling or self.visual_in_use or self.spare or key != self.profile:
                 return
             self.filling = True
         def fill():
             slot = None
             try:
                 slot = self._new_slot(key, instructions)
+                if getattr(self, "service_id", None):
+                    m.journal.trace(m.DATA,None,None,"spare_created",m.sha256(slot.tid.encode()).hexdigest()[:16])
             except (OSError,RuntimeError,ValueError,KeyError):
                 pass
             finally:
@@ -201,9 +213,53 @@ class SharedServer(m.Server):
                     if not self.closing and self.profile == key and not self.spare:
                         self.spare, slot = slot, None
                 self._discard([slot])
-        threading.Thread(target=fill,daemon=True).start()
+        try:
+            threading.Thread(target=fill,daemon=True).start()
+        except RuntimeError:
+            with self.pool_lock:
+                self.filling = False
+                self.pool_lock.notify_all()
 
-    def _checkout(self, target, key, instructions):
+    def _checkout_oneshot(self, key, instructions):
+        # Only the worker may wait. Do not take or replace a text lease.
+        retired = None
+        with self.pool_lock:
+            if not self.spare and self.filling:
+                if not self.pool_lock.wait_for(lambda: not self.filling or self.closing, timeout=.3):
+                    # Do not race the in-flight thread/start with a second cold
+                    # connection. Let this request use the answer fallback.
+                    raise TimeoutError("spare not ready")
+            if self.closing:
+                raise RuntimeError("service stopping")
+            slot, self.spare = self.spare, None
+            if slot and (slot.key != key or time.monotonic()-slot.created >= self.ttl):
+                retired, slot = slot, None
+            self.visual_in_use += 1
+        try:
+            if retired:
+                self._discard([retired])
+            return slot or self._new_slot(key, instructions)
+        except BaseException:
+            with self.pool_lock:
+                self.visual_in_use -= 1
+            raise
+
+    def streaming_job(self, job):
+        with self.guard:
+            active = self.generations.get(job)
+            return bool(active and self.streaming.get(active[0])==active[1])
+
+    def interrupt_job(self, job):
+        # Only cancel the exact native turn, never a replacement in the same chat.
+        with self.guard:
+            active = self.generations.pop(job, None)
+        if active:
+            tid, turn, messages, target, source = active
+            self.notify_request("turn/interrupt", threadId=tid, turnId=turn)
+            m.journal.trace(m.DATA,target,source,"interrupt","preempt")
+            messages.put(m.Superseded)
+
+    def _checkout(self, target, key, instructions, *, refill=True):
         token = object()
         if not target:
             return self._new_slot(key,instructions), token, "single"
@@ -228,7 +284,8 @@ class SharedServer(m.Server):
                 if self.leases.get(target) is token:
                     self.leases.pop(target)
             raise
-        self._refill(key,instructions)
+        if refill:
+            self._refill(key,instructions)
         return slot,token,source
 
     def _release(self, target, slot, token, success):
@@ -247,23 +304,41 @@ class SharedServer(m.Server):
         self._discard(retired)
 
     def infer(self, model, effort, instructions, prompt, schema, timeout, check, *,
-              target_tid=None, rules_key=None):
+              target_tid=None, rules_key=None, images=None, source_turn=None):
         check()
         key = (model,effort,rules_key)
-        slot,token,source = self._checkout(target_tid,key,instructions)
+        takeover = getattr(check,"takeover",False) is True
+        if images:
+            slot = self._checkout_oneshot(key, instructions)
+            source = "oneshot_image"
+        else:
+            slot,token,source = self._checkout(target_tid,key,instructions,refill=not takeover)
         tid = slot.tid
         slot.uses += 1
         success = False
         if target_tid:
-            m.journal.trace(m.DATA,target_tid,None,"slot",source)
+            m.journal.trace(m.DATA,target_tid,source_turn,"slot",source)
         messages = queue.Queue()
         with self.guard:
             self.streams[tid] = messages
         turn = None
+        job = getattr(check,"job",None)
+        registered = False
         try:
             check()
-            turn = self.call("turn/start", threadId=tid, input=[dict(type="text", text=prompt)],
+            inputs = m.model_inputs(prompt, images)
+            if target_tid:
+                # Record only transport metadata. Never persist input, file paths or the provider thread ID.
+                m.journal.trace(m.DATA,target_tid,source_turn,"wire",m.dump(dict(
+                    slot=m.sha256(tid.encode()).hexdigest()[:16],
+                    images=[i["detail"] for i in inputs if i["type"]=="localImage"],
+                    redacted="[REDACTED]" in prompt)))
+            turn = self.call("turn/start", threadId=tid, input=inputs,
                              effort=effort or None, summary="none", outputSchema=schema)["turn"]["id"]
+            if job:
+                with self.guard:
+                    self.generations[job] = (tid,turn,messages,target_tid,source_turn)
+                registered = True
             until = time.monotonic() + timeout
             text = ""
             while True:
@@ -275,6 +350,8 @@ class SharedServer(m.Server):
                     msg = messages.get(timeout=min(m.POLL_SECONDS, left))
                 except queue.Empty:
                     continue
+                if msg is m.Superseded:
+                    raise m.Superseded
                 if msg is None:
                     raise RuntimeError("Codex disconnected")
                 params = msg["params"]
@@ -289,16 +366,30 @@ class SharedServer(m.Server):
                     parsed = json.loads(m._strip_json_fences(text))
                     check()
                     if schema and (not isinstance(parsed,dict) or type(parsed.get("should_update")) is not bool
+                                   or any(type(parsed.get(k, False)) is not bool for k in ("grounded","needs_followup"))
                                    or set(parsed)-set(schema["properties"])):
                         raise ValueError("invalid response schema")
                     success = True
                     return parsed
         finally:
-            if turn:
-                self.notify_request("turn/interrupt", threadId=tid, turnId=turn)
             with self.guard:
+                already_cancelled = registered and self.generations.pop(job,None) is None
                 self.streams.pop(tid, None)
-            self._release(target_tid,slot,token,success)
+                self.streaming.pop(tid, None)
+            if turn and not already_cancelled:
+                self.notify_request("turn/interrupt", threadId=tid, turnId=turn)
+                if job:
+                    m.journal.trace(m.DATA,target_tid,source_turn,"interrupt","cancel")
+            if images:
+                self._discard([slot])
+                m.journal.trace(m.DATA,target_tid,source_turn,"discard","oneshot_image")
+                with self.pool_lock:
+                    self.visual_in_use -= 1
+                self._refill(key,instructions)
+            else:
+                self._release(target_tid,slot,token,success and not already_cancelled)
+                if takeover:
+                    self._refill(key,instructions)
 
     def __exit__(self, *args):
         if self.reader is None:

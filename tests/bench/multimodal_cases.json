@@ -1,0 +1,13 @@
+[
+  {"id":"M0","file":"image1.png","prompt":"","match":"DNS|域名解析|解析失败"},
+  {"id":"M1","file":"image2.png","prompt":"这都是些啥内容","match":"Antigravity"},
+  {"id":"M2","file":"image2.png","prompt":"老板刚在群里发了这张图，你觉得我跟进哪几项比较合适","match":"Antigravity|置顶|会话|跟进|pinned"},
+  {"id":"M3","prompt":"好的，浓缩成 3 点","match":"Antigravity|置顶|会话|跟进|pinned"},
+  {"id":"M4","file":"login.png","prompt":"把登录页发送验证码按钮改成 8px 圆角并补齐禁用态","match":"圆角|禁用"},
+  {"id":"M5","prompt":"排查 SQLite WAL 锁超时问题","match":"SQLite|WAL"},
+  {"id":"M6","file":"已粘贴的文本.txt","pasted":true,"prompt":"","match":"冷链|生鲜|配送温控"},
+  {"id":"M7","file":"package.log","prompt":"","match":"签名|signature|code.?sign"},
+  {"id":"M8","file":"Template渲染引擎首屏性能优化方案.xlsx","prompt":"","match":"首屏|渲染|render"},
+  {"id":"M9","file":"download (3).pdf","prompt":"","match":"多智能体|multi.agent"},
+  {"id":"M10","file":"123 (1).pdf","prompt":"","manual":"手动保留｜试验笔记","match":"^手动保留｜试验笔记$"}
+]

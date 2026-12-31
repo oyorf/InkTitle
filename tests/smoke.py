@@ -61,12 +61,12 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         hooks = server.call("hooks/list", cwds=[str(repo)])["data"][0]["hooks"]
         ours = [h for h in hooks if h.get("pluginId") == plugin["pluginId"]]
         by_action = {h["command"].split()[-1]: h for h in ours}
-        assert len(ours) == 2 and set(by_action) == {"hook", "stop"}, ours
+        assert len(ours) == 3 and set(by_action) == {"hook", "stop", "warm"}, ours
         for action, h in by_action.items():
             assert h["trustStatus"] == "untrusted"
-            assert h["eventName"] == ("stop" if action == "stop" else "userPromptSubmit")
-            assert not h["async"]
-            assert h["timeoutSec"] == {"hook":5, "stop":7}[action]
+            assert h["eventName"] == {"hook":"userPromptSubmit","warm":"sessionStart","stop":"stop"}[action]
+            assert h["async"] == (action=="warm")
+            assert h["timeoutSec"] == {"hook":5, "stop":7, "warm":5}[action]
 
         skills = server.call("skills/list", cwds=[str(repo)], forceReload=True)["data"][0]
         assert any(s["name"].endswith(":organize-titles") and s["enabled"] for s in skills["skills"])
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         setting("ink_panel_toggle", enabled=False, revision=m.revision())
         assert not m.rules()["enabled"]
         assert not setting("settings.read")["values"]["enabled"]
-        assert run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "stop") == {}
+        assert run(sys.executable, "-I", "-S", "-B", "-X", "utf8", str(installed / "titles.py"), "stop") == {}
         setting("settings.update", set={"enabled": True})
         assert setting("ink_panel_load")["rules"]["enabled"]
         assert setting("settings.read")["values"]["wait_for_title"]
@@ -124,12 +124,12 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         restored = setting("ink_panel_load")["rules"]
         assert all(restored[k] == v for k, v in stored.items())
         print("PASS  saved custom strategy survives a native settings round trip")
-        print("PASS  installed InkTitle MCP settings, embedded page, and two hooks via Codex app-server")
+        print("PASS  installed InkTitle MCP settings, embedded page, and three hooks via Codex app-server")
 
     # A full-path marker works on an installed copy without repeating model guesses.
     m.save(m.CONFIG, {"marker_mode": "both", "projects": {str(repo): "工具"},
                       "project_icons": {str(repo): "🟦"}, "template": "{topic}"})
-    result = run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "format",
+    result = run(sys.executable, "-I", "-S", "-B", "-X", "utf8", str(installed / "titles.py"), "format",
                  "--cwd", str(repo / "tests"), "--payload", '{"project":"猜测","topic":"验证标识"}')
     assert result["title"] == "工具｜验证标识", result
     print("PASS  installed marker matches a nested path and overrides model guesses")
@@ -146,15 +146,15 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     if sys.platform == "win32":
         def native_command(action):
             command = by_action[action]["command"]
-            assert command.startswith(("python -I ", "py -3 -I ")) and command.endswith(" " + action), command
+            assert command.startswith(("python -I -S ", "py -3 -I -S ")) and command.endswith(" " + action), command
             assert str(installed / "titles.py").lower() in command.replace("/", chr(92)).lower()
-            return [*command.split(" -I ",1)[0].split(), "-I", "-B", "-X", "utf8", str(installed/"titles.py"), action]
+            return [*command.split(" -I ",1)[0].split(), "-I", "-S", "-B", "-X", "utf8", str(installed/"titles.py"), action]
         command, stop_cmd = map(native_command, ("hook", "stop"))
     else:
         command, stop_cmd = (shlex.split(by_action[a]["command"]) for a in ("hook", "stop"))
-        assert command == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "hook"], command
-        assert stop_cmd == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "stop"], stop_cmd
-    print("PASS  Codex discovers both hooks and both skills cleanly")
+        assert command == ["/usr/bin/python3", "-I", "-S", str(installed / "titles.py"), "hook"], command
+        assert stop_cmd == ["/usr/bin/python3", "-I", "-S", str(installed / "titles.py"), "stop"], stop_cmd
+    print("PASS  Codex discovers all three hooks and both skills cleanly")
 
     event = dict(hook_event_name="UserPromptSubmit", session_id=tid, turn_id=turn, cwd=str(repo))
 

@@ -97,14 +97,14 @@ def analyze(folder):
     for case, row, proof in zip(CASES, trial, host["turns"]):
         key, tid = row["key"], row["turn"]
         check(key == case["key"] and tid == proof["turn"], "wrong pairing")
-        starts = [h for h in hooks if h["turn"] == tid and h["method"] == "hook/started"]
-        ends = [h for h in hooks if h["turn"] == tid and h["method"] == "hook/completed"]
+        starts = [h for h in hooks if h["turn"] == tid and h["event"]!="sessionStart" and h["method"] == "hook/started"]
+        ends = [h for h in hooks if h["turn"] == tid and h["event"]!="sessionStart" and h["method"] == "hook/completed"]
         check(len(starts) == len(ends) == 2 and {e["event"] for e in starts} == {e["event"] for e in ends}
               == {"userPromptSubmit","stop"},
               "missing or duplicate native hook data for " + key)
         duration = {e["event"]:e["duration"] for e in ends}
         when = row["start"]
-        window = [e for e in events if when <= e['at'] <= row["end"]+1000]
+        window = [e for e in events if when <= e['at'] <= row.get("observed",row["end"]+1000)]
         state = [e for e in window if e["kind"] == "state" and e["turn"] == tid]
         claimed = next((e["mtime"] for e in state if "job" in e["flags"]), None)
         issued = next((e["mtime"] for e in state if "issued" in e["flags"]), None)
@@ -124,7 +124,7 @@ def analyze(folder):
                         and by_role["hook"]["ppid"] == by_role["stop"]["ppid"]
                         and any("inkd" in pair and "inkd.codex" in pair for pair in service))
         peak = max((e["rss"] for e in samples),default=0)
-        changed = [w for w in host["writes"] if when <= w["at"] < row["end"]+1250]
+        changed = [w for w in host["writes"] if when <= w["at"] < row.get("observed",row["end"]+1250)]
         write = changed[0]["at"] if changed else None
         synced = None
         if write and events[-1]["at"] >= write + 5000:

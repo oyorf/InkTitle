@@ -1016,7 +1016,7 @@ function request(method, params = {}) {
     console.log('PASS  history search, cancel, confirmed undo, diagnostic counters at 320px');
     await click('#waitHelpBtn');
     assert.equal(await field('#waitHelpBtn').getAttribute('aria-expanded'), 'true');
-    assert.match(await field('#waitHelp').innerText(), /5 秒.*取消本次命名.*后台命名/);
+    assert.match(await field('#waitHelp').innerText(), /5 秒.*附件精修.*后台命名/);
     await fits();
     await field('#waitHelpBtn').press('Escape');
     assert(await field('#waitHelp').isHidden());

@@ -63,8 +63,8 @@ def preflight(tid, folder, done):
                     "initial title lacks provenance, do not take over")
         hooks = [h for h in s.call("hooks/list", cwds=[t["cwd"]])["data"][0]["hooks"]
                  if h.get("pluginId") == m.PLUGIN_ID]
-        require(len(hooks) == 2 and all(h["enabled"] and h["trustStatus"] == "trusted" for h in hooks),
-                "both hooks must already be enabled and trusted")
+        require({h["eventName"] for h in hooks}=={"userPromptSubmit","stop","sessionStart"} and len(hooks)==3 and all(h["enabled"] and h["trustStatus"] == "trusted" for h in hooks),
+                "all three hooks must already be enabled and trusted")
         root = Path(hooks[0]["sourcePath"]).parent.parent
         for f in m.ROOT.rglob("*"):
             if f.is_file() and "__pycache__" not in f.parts and f.name != ".DS_Store":
@@ -131,6 +131,9 @@ class Host:
         self.send(id=self.seq, method=method, params=params)
         return self.read_until(seq=self.seq)
 
+    def thread(self, tid):
+        return self.call("thread/read",threadId=tid,includeTurns=False)["thread"]
+
     def close(self):
         self.log.close()
         self.proc.stdin.close()
@@ -172,13 +175,15 @@ def drive(folder, until):
                           input=[{"type":"text","text":case["prompt"]}])["turn"]
             result = host.read_until(turn=t["id"])
             end = ms()
+            observed_at_turn_end = host.thread(tid).get("name")
             require(result["status"] == "completed", "turn failed: "+str(result.get("error"))[:250])
             time.sleep(1.25)
+            observed=ms()
             state = m.read(m.state_path(tid)) if m.state_path(tid).exists() else {}
             with m.Server() as check:
                 title = check.thread(tid).get("name")
-            row = dict(key=case["key"], turn=t["id"], start=start, end=end, duration=result["durationMs"],
-                       before=previous, title=title, managed=state.get("turn")==t["id"],
+            row = dict(key=case["key"], turn=t["id"], start=start, end=end, observed=observed, duration=result["durationMs"],
+                       before=previous, title=title, observed_at_turn_end=observed_at_turn_end, managed=state.get("turn")==t["id"],
                        flags=[k for k in ("locked","attempted","ticket","issued","written","retry_title") if state.get(k)])
             if m.VERSION != "1.3.7":
                 import journal
@@ -193,7 +198,7 @@ def drive(folder, until):
             done.append(row)
             previous = title
             hooks = [e for e in records(folder / "hooks.jsonl") if e["turn"]==t["id"] and e["method"]=="hook/completed"]
-            require({e["event"] for e in hooks} == {"userPromptSubmit","stop"}, "missing native hook event")
+            require({e["event"] for e in hooks if e["event"]!="sessionStart"} == {"userPromptSubmit","stop"}, "missing native hook event")
             if m.VERSION == "1.3.7":
                 require(not state.get("ticket") and (row["managed"] or case.get("manual")), "no settled test state")
             if not case.get("manual"):

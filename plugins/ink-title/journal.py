@@ -123,6 +123,10 @@ def db(root):
 
 
 def stage(state):
+    if state.get("provisional"):
+        return "PROVISIONAL"
+    if state.get("awaiting_answer"):
+        return "AWAITING_ANSWER"
     if state.get("locked"):
         return "PROTECTED_EXTERNAL" if state.get("unverified") else "LOCKED_MANUAL"
     if state.get("attempted") or state.get("retry_title"):

@@ -40,7 +40,7 @@ def role(pid):
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     if re.search(rb"/ink-title/(?:[^/ ]+/)?inkd\.py\s*$", args):
         return "inkd"
-    match = re.search(rb"/ink-title/(?:[^/ ]+/)?titles\.py (hook|worker|stop)\s*$", args)
+    match = re.search(rb"/ink-title/(?:[^/ ]+/)?titles\.py (hook|worker|stop|warm)\s*$", args)
     return match[1].decode() if match else None
 
 

@@ -463,11 +463,15 @@ class Titles(unittest.TestCase):
 
     def test_short_messages_and_missing_model_slots(self):
         r = m.rules(dict(template="{icon} {scope}｜{topic}"))
+        # Missing model metadata uses neutral defaults. Explicit fields remain authoritative.
         cases = [
-            ("测试", {}, "🧪 对话｜测试"),
-            ("你好", dict(topic="问候", scope="", icon="🚧"), "👋 闲聊｜问候"),
-            ("询问心情", dict(topic="   ", scope="🌳", icon="❓"), "💬 闲聊｜询问心情"),
-            ("计算2+3", dict(topic=None, scope=None, icon=[]), "🔢 算术｜计算2+3"),
+            ("测试", dict(topic="测试",icon="🧪",scope="对话"), "🧪 对话｜测试"),
+            ("你好", dict(topic="问候",icon="👋",scope="闲聊"), "👋 闲聊｜问候"),
+            ("计算2+3", dict(topic="计算2+3",icon="🔢",scope="算术"), "🔢 算术｜计算2+3"),
+            ("测试", {}, "💬 对话｜测试"),
+            ("你好", dict(topic="问候", scope="", icon="🚧"), "💬 对话｜问候"),
+            ("询问心情", dict(topic="   ", scope="🌳", icon="❓"), "💬 对话｜询问心情"),
+            ("计算2+3", dict(topic=None, scope=None, icon=[]), "💬 对话｜计算2+3"),
             ("Hello", dict(topic="Greeting", icon="👋"), "👋 Chat｜Greeting"),
         ]
         for prompt, data, expected in cases:
@@ -479,27 +483,27 @@ class Titles(unittest.TestCase):
         with patch.object(self.s, "infer", create=True, return_value=dict(should_update="false")):
             self.assertRaises(ValueError, m.generate_turn_fields, r, {}, server=self.s, model="test", effort="")
         for template, expected in [("{topic}", "测试"), ("{scope}｜{topic}", "对话｜测试"),
-                                   ("{icon} {topic}", "🧪 测试"), ("{branch} · {topic}", "测试")]:
+                                   ("{icon} {topic}", "💬 测试"), ("{branch} · {topic}", "测试")]:
             self.assertEqual(m.render(dict(r, template=template), dict(topic="测试")), expected)
 
     def test_complete_layout_survives_short_budget(self):
         for template in ("{icon} {scope}｜{topic}", "{topic}｜{scope} {icon}"):
             r = m.rules(dict(template=template, max_length=8))
-            title = m.render(r, dict(topic="测试"*20, scope="系统"*20), strict_length=False)
+            title = m.render(r, dict(topic="测试"*20, scope="系统"*20, icon="🧪"), strict_length=False)
             self.assertLessEqual(strategies.title_length(title), 8)
             for part in ("🧪", "系", "｜", "测"):
                 self.assertIn(part, title)
         r = m.rules(dict(template="{icon} {scope}｜{topic}", marker_mode="name", projects={"x":"系统"}))
-        self.assertEqual(m.render(r, dict(topic="测试", scope="系统", marker_key="x")), "🧪 系统｜测试")
+        self.assertEqual(m.render(r, dict(topic="测试", scope="系统", marker_key="x",icon="🧪")), "🧪 系统｜测试")
 
     def test_repair_only_confirmed_unchanged_writes(self):
         r, path = self.async_job()
         r = m.rules(dict(template="{icon} {scope}｜{topic}"))
         m.save(m.CONFIG, r)
         for current, written, changed, expected in [
-            ("测试", True, False, "🧪 对话｜测试"),
+            ("测试", True, False, "💬 对话｜测试"),
             ("🧪 测试", True, False, "🧪 对话｜测试"),
-            ("闲聊｜问候", True, False, "👋 闲聊｜问候"),
+            ("闲聊｜问候", True, False, "💬 闲聊｜问候"),
             ("🧪 对话｜测试", True, False, "🧪 对话｜测试"),
             ("测试", False, False, "测试"),
             ("测试", True, True, "💬 闲聊｜询问心情"),
@@ -532,14 +536,14 @@ class Titles(unittest.TestCase):
                 patch.dict(m.os.environ, CODEX_THREAD_ID=self.s.tid), \
                 patch.object(sys, "argv", ["titles.py", "apply", self.s.turn, "--payload", '{"topic":"问候"}']):
             m.save(m.CONFIG, r)
-            self.assertEqual(m.main()["title"], "👋 闲聊｜问候")
+            self.assertEqual(m.main()["title"], "💬 对话｜问候")
         payload = dict(id=self.s.tid, topic="问候", scope="", icon="❓")
         with mock_server(m), patch.object(m, "catalog", return_value=[dict(id="fast", efforts=[])]), \
                 patch.object(m, "_exec_codex_json", side_effect=[payload, [payload]]):
             parallel = dict(r, naming_mode="parallel", model="fast", effort="")
-            self.assertEqual(m.generate(parallel, {"topic":"你好"}), "👋 闲聊｜问候")
+            self.assertEqual(m.generate(parallel, {"topic":"你好"}), "💬 对话｜问候")
             result = m.suggest_batch(r, [{"id":self.s.tid}], "fast")
-            self.assertEqual(result["suggestions"][0]["suggested"], "👋 闲聊｜问候")
+            self.assertEqual(result["suggestions"][0]["suggested"], "💬 对话｜问候")
 
     def test_icon_inline(self):
         r = m.rules(dict(template="{icon} {topic}", model="", effort=""))
@@ -677,7 +681,7 @@ class Titles(unittest.TestCase):
                 self.assertEqual(bool(self.worker(r)), changed)
                 self.assertEqual(self.s.t["name"], "认证｜登录修复")
                 schema = infer.call_args.args[4]
-                self.assertEqual(set(schema["required"]), {"topic", "scope", "should_update"})
+                self.assertEqual(set(schema["required"]), {"topic", "scope", "should_update", "grounded", "needs_followup"})
                 self.assertFalse(schema["additionalProperties"])
                 self.assertNotIn("finalAnswer", infer.call_args.args[3])
                 self.assertTrue(m.read(path)["issued"])
@@ -794,7 +798,7 @@ class Titles(unittest.TestCase):
         self.s.history = [dict(id=EARLY_TURN, startedAt=START, status="inProgress")]
         m.hook(self.s.event(), self.s, r)
         with patch.object(m, "generate_turn_fields", return_value=dict(scope="测试", topic="提前生成")), \
-             patch.object(m.time, "sleep", side_effect=lambda _: self.simulate_early_title()) as wait:
+             patch("title_wait.until_changed", side_effect=lambda *_: self.simulate_early_title()) as wait:
             self.assertTrue(self.worker(r, "任务")["ready"])
             wait.assert_called_once()
         self.assertEqual(self.s.t["name"], "测试｜提前生成")
@@ -819,8 +823,8 @@ class Titles(unittest.TestCase):
         self.s.t["name"] = None
         self.s.history[0].update(status="interrupted", completedAt=None)
         m.hook(self.s.event(), self.s, r)
-        with patch.object(m, "SYSTEM_TITLE_WAIT", 0), \
-             patch.object(m, "generate_turn_fields", return_value=dict(scope="测试", topic="新标题")):
+        m.stop(self.s.event("Stop"),dict(r,wait_for_title=False))
+        with patch.object(m, "generate_turn_fields", return_value=dict(scope="测试", topic="新标题")):
             self.assertTrue(self.worker(r, "任务")["ready"])
             self.assertEqual(self.s.t["name"], "测试｜新标题")
 

@@ -3,7 +3,7 @@ name: organize-titles
 description: Preview or organize Codex sidebar thread titles from chat, or adjust InkTitle strategies, templates, and project aliases via CLI. Not for article, video, or webpage titles. 仅在需要通过对话预览/整理 Codex 侧栏会话标题或调整 InkTitle 策略时使用。
 ---
 
-Use `<this-file-dir>/../../titles.py` by its resolved absolute path. First inspect the active rules and config path with `/usr/bin/python3 -I "<script>" rules` on macOS. On native Windows use `py -3 -I -B -X utf8 "<script>" rules` or replace `py -3` with `python` to match the installed mcp.json. For PowerShell set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` in the process and pipe UTF-8 JSON to `format --payload -`. Never scan thread history unless explicitly asked.
+Use `<this-file-dir>/../../titles.py` by its resolved absolute path. First inspect the active rules and config path with `/usr/bin/python3 -I -S "<script>" rules` on macOS. On native Windows use `py -3 -I -S -B -X utf8 "<script>" rules` or replace `py -3` with `python` to match the installed mcp.json. For PowerShell set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` in the process and pipe UTF-8 JSON to `format --payload -`. Never scan thread history unless explicitly asked.
 
 ## Preview History
 

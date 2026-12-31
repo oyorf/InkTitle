@@ -47,6 +47,7 @@ def run(folder, tid):
             require(result["status"]=="completed","turn failed")
             hooks = [r for r in live.records(folder/"hooks.jsonl")
                      if r["method"]=="hook/completed" and r["turn"]==turn["id"]]
+            hooks=[h for h in hooks if h["event"]!="sessionStart"]
             require(len(hooks)==2 and all(r["status"]=="completed" for r in hooks),"missing host timings")
             timings = {r["event"]:r["duration"] for r in hooks}
             time.sleep(1.25)

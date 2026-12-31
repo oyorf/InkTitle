@@ -1,10 +1,21 @@
 {
   "hooks": {
+    "SessionStart": [{
+      "matcher": "^(startup|resume|clear|fork)$",
+      "hooks": [{
+        "type": "command",
+        "async": true,
+        "command": "/usr/bin/python3 -I -S \"${PLUGIN_ROOT}/titles.py\" warm",
+        "commandWindows": "python -I -S -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" warm",
+        "timeout": 5,
+        "statusMessage": "InkTitle: preparing naming connection"
+      }]
+    }],
     "UserPromptSubmit": [{
       "hooks": [{
         "type": "command",
-        "command": "/usr/bin/python3 -I \"${PLUGIN_ROOT}/titles.py\" hook",
-        "commandWindows": "python -I -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" hook",
+        "command": "/usr/bin/python3 -I -S \"${PLUGIN_ROOT}/titles.py\" hook",
+        "commandWindows": "python -I -S -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" hook",
         "timeout": 5,
         "statusMessage": "InkTitle: starting background naming"
       }]
@@ -12,8 +23,8 @@
     "Stop": [{
       "hooks": [{
         "type": "command",
-        "command": "/usr/bin/python3 -I \"${PLUGIN_ROOT}/titles.py\" stop",
-        "commandWindows": "python -I -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" stop",
+        "command": "/usr/bin/python3 -I -S \"${PLUGIN_ROOT}/titles.py\" stop",
+        "commandWindows": "python -I -S -B -X utf8 \"${PLUGIN_ROOT}/titles.py\" stop",
         "timeout": 7,
         "statusMessage": "InkTitle: finishing title"
       }]

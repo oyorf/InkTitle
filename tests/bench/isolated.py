@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "plugins/ink-title"
 PYTHON = "/usr/bin/python3"
-COMMAND = [PYTHON, "-I", str(PLUGIN / "titles.py")]
+COMMAND = [PYTHON, "-I", "-S", str(PLUGIN / "titles.py")]
 
 
 def elapsed(cmd, stdin=None):
@@ -23,7 +23,7 @@ def elapsed(cmd, stdin=None):
     return (time.perf_counter_ns() - t0) / 1e6, result.stdout
 
 
-def prepare(home):
+def prepare(home, *, empty=False):
     tid, turn = str(uuid4()), str(uuid4())
     now = datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="milliseconds").replace("+00:00","Z")
@@ -34,6 +34,8 @@ def prepare(home):
             print(json.dumps(dict(type=kind, payload=data, timestamp=stamp)), file=f)
         event("session_meta", id=tid, timestamp=stamp, cwd=str(ROOT), originator="Codex Desktop",
               source="vscode", thread_source="user", cli_version="0.180.0", model_provider="openai")
+        if empty:
+            return dict(session_id=tid, cwd=str(ROOT))
         event("event_msg", type="task_started", turn_id=turn, started_at=int(now.timestamp()))
         event("event_msg", type="user_message", message="合成问题", images=[], local_images=[], text_elements=[])
     return dict(session_id=tid, turn_id=turn, cwd=str(ROOT), prompt="合成问题")

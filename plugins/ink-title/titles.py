@@ -1,34 +1,33 @@
-"""Compatible entry point. Keep the ordinary Unix hook free of engine imports."""
-import os
+"""The POSIX fast path uses only built-ins and _socket. Other paths load the regular CLI."""
 import sys
-
-ROOT = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, ROOT)
 MAX = 8 << 20
-
-def direct(path, op, raw):
+def direct(os, op, raw):
     try:
+        home = os.environ.get(b"CODEX_HOME") or os.environ[b"HOME"] + b"/.codex"
+        path = home + b"/ink-title/inkd.sockpath"
         uid = os.getuid()
         meta = os.lstat(path)
         if meta.st_uid != uid or meta.st_mode != 0o100600:
             return
         with open(path, "rb") as f:
-            if not os.path.samestat(meta, os.fstat(f.fileno())):
+            actual = os.fstat(f.fileno())
+            if (actual.st_dev, actual.st_ino) != (meta.st_dev, meta.st_ino):
                 return
             addr, root = f.read(4096).splitlines()
-        if root != os.fsencode(ROOT) or not addr.startswith(b"/"):
+        if root+b"/titles.py" != __file__.encode(sys.getfilesystemencoding(),"surrogateescape"):
+            import os as paths
+            if root != paths.fsencode(paths.path.dirname(paths.path.realpath(__file__))):
+                return
+        if not addr.startswith(b"/"):
             return
-        folder, node = os.lstat(os.path.dirname(addr)), os.lstat(addr)
+        folder, node = os.lstat(addr.rpartition(b"/")[0]), os.lstat(addr)
         if folder.st_uid != uid or folder.st_mode != 0o40700 or node.st_uid != uid or node.st_mode >> 12 != 12:
             return
-        try:
-            import _socket as socket
-        except ImportError:
-            import socket
-        sock = socket.socket(socket.AF_UNIX)
+        import _socket
+        sock = _socket.socket(_socket.AF_UNIX)
         sock.settimeout(.25)
         sock.connect(addr)
-    except (OSError, ValueError):
+    except (ImportError, KeyError, OSError, ValueError):
         return
     try:
         sock.settimeout(5.9 if op == b"S" else 3.2)
@@ -49,36 +48,38 @@ def direct(path, op, raw):
     finally:
         sock.close()
     return b"{}"
+def bootstrap():
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 def run_hook(action):
     raw = sys.stdin.buffer.read()
-    data = os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "ink-title")
-    msg = None
-    if os.name == "posix" and len(raw) <= MAX:
-        msg = direct(os.path.join(data, "inkd.sockpath"), b"H" if action == "hook" else b"S", raw)
-    if msg is None and action == "stop" and os.name == "posix":
-        import fast_stop
+    if "posix" in sys.builtin_module_names and action != "warm" and len(raw) <= MAX:
+        import posix
+        reply = direct(posix, b"H" if action == "hook" else b"S", raw)
+        if reply is not None:
+            sys.stdout.buffer.write(reply + b"\n")
+            sys.stdout.buffer.flush()
+            posix._exit(0)
+    bootstrap()
+    if action=="stop" and "posix" in sys.builtin_module_names:
+        import fast_stop, os
+        data=os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"),"ink-title")
         fast_stop.signal(data, raw)
-        msg = b"{}"
-    if msg is None:
-        import ipc
-        msg = ipc.cold(action, raw)
-    if msg is not None:
-        sys.stdout.buffer.write(msg + b"\n")
-        raise SystemExit(0)
-    # No server accepted the submission. Preserve offline CLI compatibility.
-    import organizer_core
-    organizer_core._input_event = organizer_core.json.loads(raw)
-    organizer_core.cli()
+        return print("{}")
+    import ipc
+    ipc.dispatch_hook(action, raw)
 
-if __name__ != "__main__":
-    import engine_core
-    sys.modules[__name__] = engine_core
-elif len(sys.argv) == 2 and sys.argv[1] in ("hook", "stop"):
+if __name__ == "__main__" and len(sys.argv)==2 and sys.argv[1] in ("hook","stop","warm"):
     try:
         run_hook(sys.argv[1])
     except Exception:
         print("{}")
 else:
-    import organizer_core
-    organizer_core.cli()
+    bootstrap()
+    if __name__ == "__main__":
+        import organizer_core
+        organizer_core.cli()
+    else:
+        import engine_core
+        sys.modules[__name__] = engine_core

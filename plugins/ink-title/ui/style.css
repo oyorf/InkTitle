@@ -114,6 +114,10 @@ button.icon,.vocab-del{width:30px;height:30px;border:0;background:none;padding:0
   html:lang(en) #masterLabel{display:none}
   html:lang(en) #masterShort{display:inline}
 }
+@media(max-width:340px){
+  .hdr-right:has(#hookState:not([hidden])) #masterShort{display:none}
+  #brandVersion{font-size:10px}
+}
 @media(max-width:315px){#masterLabel,#masterShort{display:none!important}}
 main:has(nav[hidden]){grid-template-rows:minmax(0,1fr)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}

@@ -260,12 +260,12 @@ def apply_command(script, turn, cwd):
         # PowerShell 5.1 mangles JSON quotes in native arguments. Pipe UTF-8 JSON instead.
         def quote(value):
             return "'" + str(value).replace("'", "''") + "'"
-        args = f"& {quote(sys.executable)} -I -B -X utf8 {quote(script)} apply {turn}"
+        args = f"& {quote(sys.executable)} -I -S -B -X utf8 {quote(script)} apply {turn}"
         if cwd:
             args += " --cwd " + quote(cwd)
         return "$OutputEncoding = [Text.UTF8Encoding]::new($false); '<JSON>' | " + args + " --payload -"
     import shlex
-    args = "/usr/bin/python3 -I " + shlex.quote(str(script)) + " apply " + turn
+    args = "/usr/bin/python3 -I -S " + shlex.quote(str(script)) + " apply " + turn
     if cwd:
         args += " --cwd " + shlex.quote(cwd)
     return args + " --payload '<JSON>'"

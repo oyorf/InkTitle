@@ -17,7 +17,7 @@ import runtime
 
 def assets():
     yield INDEX
-    for pattern in ("*.py", "*.json", "hooks/hooks.json", "skills/*/SKILL.md",
+    for pattern in ("*.py", "_tomli/*.py", "_tomli/LICENSE", "*.json", "hooks/hooks.json", "skills/*/SKILL.md",
                     "skills/*/agents/openai.yaml", "assets/*.svg", "ui/*.js",
                     "ui/*.css", "ui/index.html", "ui/guide/*.png"):
         for file in sorted((ROOT / PLUGIN).glob(pattern)):
@@ -89,7 +89,7 @@ def main():
     stage(market, args.launcher)
     installed = install(cli, market)
     print("InkTitle installed:", installed)
-    print("Restart Codex. Review UserPromptSubmit and Stop in Settings > Hooks.")
+    print("Restart Codex. Review SessionStart, UserPromptSubmit and Stop in Settings > Hooks.")
     print('Say "Open InkTitle settings" in Codex.')
 
 

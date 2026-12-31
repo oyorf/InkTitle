@@ -20,7 +20,7 @@ _FAILURE = re.compile(r"报错|异常|失败|崩溃|闪退|收不到|超时|卡�
                       r"\b(?:error|failed|crash|timeout)\b|(?<!\d)(?:4\d\d|5\d\d)(?!\d)", re.I)
 _NUM = r"(?:[零一二两三四五六七八九十百千]+|[0-9]{1,4})"
 _FORMAT = re.compile(
-    rf"(?:请|可以|能不能|帮我|再|麻烦|能否|就|把它|改成|用|按|分|整理成|写成|总结成|压缩到|压缩成|"
+    rf"(?:好[的]?|请|可以|能不能|帮我|再|麻烦|能否|就|把它|改成|用|按|分|整理成|写成|总结成|压缩到|压缩成|"
     rf"提炼成|浓缩成|缩到|控制在|拆成|概括成|举|给我|列出|给出){{0,4}}{_NUM}"
     r"(?:个?(?:例子|示例|要点|步骤|字|词|段|点)|条|句话|句|行|步|页|分钟)"
     r"(?:以内|之内|左右|说明|讲解|解释|概括|总结|说清楚|列出|吧|可以吗|就行|说完|讲完){0,3}")
@@ -113,11 +113,11 @@ def snippet(text, limit):
     if len(text) <= limit or limit < 48:
         return text[:limit]
     tail = text[-limit:]
-    if not (_LOG.search(text) or _INTENT.search(tail) or "\n" in text):
+    if "\n" not in text and not (_LOG.search(text) or _INTENT.search(tail)):
         return text[:limit]
     # A standalone final question after an unambiguous diagnostic prefix wins.
     last = text.rstrip().rsplit("\n", 1)[-1].strip()
-    if _LOG.search(text) and 6 <= len(last) <= limit and _INTENT.search(last):
+    if 6 <= len(last) <= limit and _INTENT.search(last) and _LOG.search(text):
         return last
     head = max(16, limit // 3)
     return text[:head] + "\n…\n" + text[-(limit-head-3):]

@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.realpath(__file__))
 DATA = os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "ink-title")
 ENDPOINT = os.path.join(DATA, "inkd-v2.json")
 SOCKPATH = os.path.join(DATA, "inkd.sockpath")
-OPS = {b"H":"hook", b"S":"stop", b"P":"ping", b"X":"shutdown"}
+OPS = {b"H":"hook", b"S":"stop", b"P":"ping", b"W":"warm", b"X":"shutdown"}
 
 
 def exact(sock, length):
@@ -113,6 +113,28 @@ def exchange(op, event, *, spawn=False):
     return json.loads(reply) if reply else None
 
 
+def request_warm(source):
+    # The warm entry carries no prompt or transcript and cannot start a turn.
+    try:
+        path = os.path.join(DATA,"rules.json")
+        if os.path.isfile(path):
+            with open(path,encoding="utf8") as f:
+                rules = json.load(f)
+            if (not rules.get("enabled",True) or rules.get("naming_mode","parallel") != "parallel"
+                    or rules.get("model")==""):
+                return
+        return exchange("warm",{"source":source},spawn=True)
+    except (OSError,ValueError,TypeError,AttributeError):
+        return
+
+
+def session_start(raw):
+    event=json.loads(raw)
+    if (event.get("hook_event_name")=="SessionStart" and not event.get("agent_id")
+            and not event.get("agent_type") and event.get("source") in ("startup","resume","clear","fork")):
+        request_warm("session")
+
+
 def cold(op, raw):
     if op=="hook":
         try:
@@ -182,3 +204,14 @@ def publish(address,key):
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
+
+
+def dispatch_hook(action, raw):
+    if action == "warm":
+        return session_start(raw)
+    reply = cold(action,raw)
+    if reply is not None:
+        return sys.stdout.buffer.write(reply + b"\n")
+    import organizer_core
+    organizer_core._input_event = organizer_core.json.loads(raw)
+    organizer_core.cli()

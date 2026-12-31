@@ -526,6 +526,15 @@ def failure(exc):
     return str(exc)[:240] if isinstance(exc, (ValueError, RuntimeError)) else "操作未完成，请刷新重试 / Action failed"
 
 
+def warm_on_initialize():
+    # The MCP handshake must not wait for IPC discovery or service startup.
+    import threading
+    def connect():
+        import ipc
+        ipc.request_warm("panel")
+    threading.Thread(target=connect,daemon=True).start()
+
+
 def stdio():
     for line in sys.stdin:
         answer = {"jsonrpc": "2.0", "id": None}
@@ -535,6 +544,8 @@ def stdio():
                 continue
             answer["id"] = msg["id"]
             answer["result"] = dispatch(msg["method"], msg.get("params") or {})
+            if msg["method"]=="initialize":
+                warm_on_initialize()
         except RpcError as e:
             answer["error"] = {"code": e.args[0], "message": e.args[1]}
         except Exception:
