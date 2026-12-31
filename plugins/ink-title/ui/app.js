@@ -81,6 +81,7 @@ function options(el, list, selected) {
 
 function applyI18n() {
   const d = dict();
+  activity();
   document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : 'en';
   text('brandText', d.brandTitle);
   $('brand').setAttribute('aria-label', d.brandAria);
@@ -165,8 +166,12 @@ function renderTrust() {
 }
 
 function collapseSlots(text) {
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/\[[\s\0]*\]|【[\s\0]*】|\([\s\0]*\)|（[\s\0]*）/g, '\0');
+  } while (text !== prev);
   return text
-    .replace(/\[\s*\0\s*\]|【\s*\0\s*】|\(\s*\0\s*\)|（\s*\0\s*）/g, '\0')
     .replace(/^(?:\s*\0\s*[｜|·/—:-]*\s*)+|(?:\s*[｜|·/—:-]*\s*\0\s*)+$/g, '')
     .replace(/\s*[｜|·/—:-]+\s*\0(\s*[｜|·/—:-]+\s*)/g, '$1')
     .replace(/\s*\0\s*[｜|·/—:-]+\s*|\s*[｜|·/—:-]+\s*\0\s*/g, ' ')
@@ -1549,6 +1554,94 @@ window.addEventListener('beforeunload', e => {
   if (autosave.pending) autosave.flush();
   if (autosave.pending || markers.editingNow()) { e.preventDefault(); e.returnValue = ''; }
 });
+
+const activity = (() => {
+  let pageVersion = 0;
+  const selected = () => all('#historyItems input:checked').map(c => c.value);
+  const node = (tag, s) => {
+    const el = document.createElement(tag);
+    el.textContent = s;
+    return el;
+  };
+  function toolbar() {
+    const n = selected().length;
+    $('undo').disabled = !n || n > 20;
+    text('undo', tr('history.undo') + (n ? ' (' + n + '/20)' : ''));
+  }
+  async function refreshHistory(notice = '') {
+    const version = ++pageVersion;
+    const list = $('historyItems');
+    list.replaceChildren();
+    toolbar();
+    text('historyResult',tr('history.waiting'));
+    try {
+      const {items} = await api('history',{query:$('historyQuery').value.trim()});
+      if (version !== pageVersion) return;
+      for (const item of items) {
+        const line = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.disabled = !item.canUndo;
+        box.value = item.historyId;
+        box.onchange = toolbar;
+        const date = new Date(item.ts).toLocaleDateString(uiLang, {month:'numeric',day:'numeric'});
+        line.append(box,node('span',(item.previous || tr('history.noTitle')) + ' → ' + item.title),node('time',date));
+        list.append(line);
+      }
+      text('historyResult',notice || (!items.length ? tr('history.empty') : ''));
+    } catch (e) { if (version === pageVersion) text('historyResult',e.message); }
+  }
+  async function stats() {
+    const list = $('eventList');
+    list.replaceChildren();
+    try {
+      const {items} = await api('diagnostics');
+      text('summaryStats',tr('history.summary',{n:items.length,calls:items.filter(i=>i.event==='request').length,
+        keep:items.filter(i=>i.detail==='continuation').length}));
+      for (const item of items) {
+        const line = document.createElement('div');
+        const label = item.event + (item.detail ? ' · ' + item.detail : '');
+        line.append(node('time',new Date(item.ts).toLocaleTimeString(uiLang)), node('span',label));
+        if (item.ms !== null) line.append(node('b',item.ms + ' ms'));
+        list.append(line);
+      }
+    } catch (e) { text('summaryStats',tr('history.failed')); }
+  }
+  $('history').ontoggle = () => { if ($('history').open) refreshHistory(); };
+  $('historyFind').onclick = () => refreshHistory();
+  $('historyQuery').onkeydown = e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); refreshHistory(); }
+  };
+  $('diagnostics').ontoggle = () => { if ($('diagnostics').open) stats(); };
+  $('refreshStats').onclick = stats;
+  $('undo').onclick = () => {
+    const ids = selected();
+    if (!ids.length || ids.length > 20) return;
+    const dialog = $('confirmSettings');
+    text('confirmTitle',tr('history.ask',{n:ids.length}));
+    text('confirmBody',tr('history.safe'));
+    text('acceptSettings',tr('history.undo'));
+    $('acceptSettings').onclick = async () => {
+      dialog.close();
+      $('historyItems').inert = true;
+      $('undo').disabled = true;
+      try {
+        const {results} = await api('undo',{ids});
+        const ok = results.filter(r=>r.ok).length;
+        await refreshHistory(tr('history.done',{ok,skip:results.length-ok}));
+        sidebarSync.check();
+      } catch (e) { text('historyResult',e.message); }
+      finally { $('historyItems').inert = false; toolbar(); }
+    };
+    dialog.showModal();
+  };
+  return () => {
+    $('historyQuery').placeholder = tr('history.query');
+    $('historyQuery').setAttribute('aria-label',tr('history.query'));
+    if ($('history').open) refreshHistory();
+    if ($('diagnostics').open) stats();
+  };
+})();
 
 applyI18n();
 load();

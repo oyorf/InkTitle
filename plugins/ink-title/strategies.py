@@ -1,8 +1,11 @@
 """Naming strategies, template slots, bilingual vocabularies, and smart rendering for InkTitle."""
-import copy
 from itertools import combinations
 import re
-import string
+try:
+    from _string import formatter_parser
+except ImportError:
+    from string import Formatter
+    formatter_parser = Formatter().parse
 import unicodedata
 
 SLOTS = ("topic", "scope", "project", "type", "icon", "branch", "date")
@@ -88,48 +91,12 @@ STRATEGIES = {
     },
 }
 
-SAMPLE_THREADS = [
-    {
-        "active": False,
-        "scope": {"zh": "登录", "en": "Auth"},
-        "project": {"zh": "核心服务", "en": "Core"},
-        "topic": {"zh": "Token 刷新死循环排查", "en": "Fix token refresh loop"},
-        "type": {"zh": "修Bug", "en": "Fix"},
-        "icon": "🔑",
-        "branch": "fix/auth-loop",
-        "date": "12-16",
-    },
-    {
-        "active": True,
-        "scope": {"zh": "设置页", "en": "Settings"},
-        "project": {"zh": "前端应用", "en": "WebApp"},
-        "topic": {"zh": "暗色主题与双栏预览", "en": "Dark mode & dual-pane preview"},
-        "type": {"zh": "功能", "en": "Feat"},
-        "icon": "🎨",
-        "branch": "feat/dark-ui",
-        "date": "12-16",
-    },
-    {
-        "active": False,
-        "scope": {"zh": "钩子", "en": "Hooks"},
-        "project": {"zh": "CLI", "en": "CLI"},
-        "topic": {"zh": "Stop 钩子触发时机评估", "en": "Evaluate async Stop hook"},
-        "type": {"zh": "调研", "en": "Spike"},
-        "icon": "🪝",
-        "branch": "main",
-        "date": "12-16",
-    },
-    {
-        "active": False,
-        "scope": {"zh": "渲染器", "en": "Renderer"},
-        "project": {"zh": "核心服务", "en": "Core"},
-        "topic": {"zh": "空字段分隔符自动清理", "en": "Clean empty template separators"},
-        "type": {"zh": "重构", "en": "Refactor"},
-        "icon": "🧹",
-        "branch": "refactor/tpl",
-        "date": "12-16",
-    },
-]
+def __getattr__(name):
+    if name == "SAMPLE_THREADS":
+        from samples import SAMPLE_THREADS
+        return SAMPLE_THREADS
+    raise AttributeError(name)
+
 
 _SEPS = r"[｜|·/—:\-]"
 
@@ -165,7 +132,7 @@ def normalize_template(tpl):
 def template_fields(tpl):
     text = normalize_template(clean(tpl))
     fields = []
-    for _, key, fmt, conv in string.Formatter().parse(text):
+    for _, key, fmt, conv in formatter_parser(text):
         if key is not None:
             if key not in SLOTS or fmt or conv:
                 raise ValueError("模板仅支持 " + "、".join("{" + k + "}" for k in SLOTS))
@@ -334,25 +301,10 @@ def model_text(value):
         return ""
 
 
-def subject_defaults(topic, lang):
-    # These only supply empty slots. Never replace a valid model choice.
-    for pattern, icon, zh, en in (
-        (r"\d\s*[-+*/×÷]\s*\d|算术|arithmetic", "🔢", "算术", "Math"),
-        (r"心情|情绪|mood|how (are you|do you feel)", "💬", "闲聊", "Chat"),
-        (r"你好|问候|打招呼|\b(hello|hi|greetings?)\b", "👋", "闲聊", "Chat"),
-        (r"测试|\btest(ing)?\b", "🧪", "对话", "Chat"),
-        (r"登录|验证码|login|sign in", "🔑", "登录", "Login"),
-        (r"视频|video", "🎬", "视频", "Video"),
-    ):
-        if re.search(pattern, topic, re.I):
-            return icon, en if lang == "en" else zh
-    return "💬", "Chat" if lang == "en" else "对话"
-
-
 def _format_slots(template, cur_values, prefix=""):
     parts = []
     icon_used = False
-    for literal, key, _, _ in string.Formatter().parse(template):
+    for literal, key, _, _ in formatter_parser(template):
         if literal:
             parts.append(literal)
         if key is not None:
@@ -426,7 +378,11 @@ def render(r, fields, *, strict_length=True):
         if not topic:
             topic = "Conversation" if r["title_lang"] == "en" else "对话"
     lang = detect_lang(r, topic)
-    icon, scope = subject_defaults(topic, lang)
+    # Preserve an explicit leading pictograph, without classifying the words.
+    source = fields.get("topic")
+    prefix_icon = _EMBEDDED_ICON.match(source) if isinstance(source,str) else None
+    icon = (title_icon(prefix_icon[0]) if prefix_icon else "") or "💬"
+    scope = "Chat" if lang == "en" else "对话"
     matched_type = match_vocab(fields.get("type"), r["types"])
     if "type" in used and not matched_type:
         if strict_length and fields.get("type"):
@@ -493,7 +449,7 @@ def default_rules():
         "update_mode": "topic",
         "model": "auto",
         "effort": "none",
-        "types": copy.deepcopy(DEFAULT_TYPES),
+        "types": [item.copy() for item in DEFAULT_TYPES],
         "content_icons": [],
         "marker_mode": "off",
         "project_icons": {},

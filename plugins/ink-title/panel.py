@@ -14,10 +14,13 @@ import strategies
 import titles
 import runtime
 import sidebar
+import journal
 
 VERSION = titles.VERSION
 URI = "ui://ink-title/settings-" + VERSION + "-native.html"
 LEGACY_URIS = (
+    "ui://ink-title/settings-2.0.0-native.html",
+    "ui://ink-title/settings-1.3.7-native.html",
     "ui://ink-title/settings-1.3.6-native.html",
     "ui://ink-title/settings-1.3.5-native.html",
     "ui://ink-title/settings-1.3.4-native.html",
@@ -145,6 +148,12 @@ TOOLS = [
     tool("ink_panel_scan", "Scan Threads for Organizer", "List local chats in the chosen folder, or current-account chats across folders. Zero limit loads all pages.",
          schema({"cwd": {"type": "string"}, "limit": {"type": "integer"}})),
     tool("ink_panel_locked", "Locked Chats", "List manually locked local chats without reading messages.", schema()),
+    tool("ink_panel_history", "Title history", "Recent local changes for the current account.",
+         schema({"query": {"type":"string","maxLength":200}})),
+    tool("ink_panel_diagnostics", "Naming diagnostics", "Local event timings without chat contents.", schema()),
+    tool("ink_panel_undo", "Restore previous titles", "Only restore selected, unchanged writes.",
+         schema({"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20}}, ["ids"]),
+         write=True),
     tool("ink_panel_sidebar", "Check Sidebar", "Check for verified writes missing from the local sidebar.", schema()),
     tool("ink_panel_start_sync", "Request Sidebar Sync", "Prepare a short-lived request for stale titles only.",
          SYNC_ITEMS, write=True),
@@ -364,6 +373,16 @@ end try"""
     return {"path": os.path.normpath(path) if path else ""}
 
 
+def account_chats(server, rows):
+    # Do not show titles that belong to a different logged-in user.
+    ids = list({row["tid"] for row in rows})
+    if not ids:
+        return set()
+    page = server.call("thread/list", includedThreadIds=ids, limit=len(ids), archived=False,
+                       sourceKinds=["vscode"], currentAccountOnly=True, useStateDbOnly=True)
+    return {t["id"] for t in page["data"] if t["id"] in ids}
+
+
 def invoke(name, args, *, preview_thread=None):
     definition = next((t for t in TOOLS if t["name"] == name), None)
     if not definition or not isinstance(args, dict):
@@ -403,6 +422,34 @@ def invoke(name, args, *, preview_thread=None):
     elif name == "ink_panel_locked":
         with titles.Server() as server:
             data = {"threads": titles.locked_threads(server)}
+    elif name == "ink_panel_diagnostics":
+        data = dict(items=journal.diagnostics(titles.DATA))
+    elif name == "ink_panel_history":
+        rows = journal.recent(titles.DATA, args.get("query",""))
+        data = {"items":[]}
+        if rows:
+            with titles.Server() as server:
+                allowed = account_chats(server, rows)
+                for row in rows:
+                    if row["tid"] not in allowed:
+                        continue
+                    path = titles.state_path(row["tid"])
+                    state = titles.read(path) if path.exists() else {}
+                    possible = bool(row["previous"] and not row["undone"] and state.get("issued")
+                                    and state.get("written") and state.get("candidate")==row["title"]
+                                    and not state.get("locked")
+                                    and state.get("name_revision")==row["rev_after"])
+                    data["items"].append(dict(historyId=row["id"], ts=row["ts"], previous=row["previous"],
+                                              title=row["title"], source=row["source"], canUndo=possible))
+    elif name == "ink_panel_undo":
+        ids = args["ids"]
+        if not isinstance(ids,list) or not 1 <= len(ids) <= 20:
+            raise ValueError("请选择 1 至 20 条记录")
+        with titles.Server() as server:
+            rows = [journal.lookup(titles.DATA,titles.uid(k)) for k in ids]
+            if {row["tid"] for row in rows} - account_chats(server, rows):
+                raise ValueError("会话不可用 / Chat no longer available")
+            data = titles.undo_history(server, ids)
     elif name == "ink_panel_sidebar":
         data = sidebar.scan()
     elif name == "ink_panel_start_sync":
@@ -479,6 +526,15 @@ def failure(exc):
     return str(exc)[:240] if isinstance(exc, (ValueError, RuntimeError)) else "操作未完成，请刷新重试 / Action failed"
 
 
+def warm_on_initialize():
+    # The MCP handshake must not wait for IPC discovery or service startup.
+    import threading
+    def connect():
+        import ipc
+        ipc.request_warm("panel")
+    threading.Thread(target=connect,daemon=True).start()
+
+
 def stdio():
     for line in sys.stdin:
         answer = {"jsonrpc": "2.0", "id": None}
@@ -488,6 +544,8 @@ def stdio():
                 continue
             answer["id"] = msg["id"]
             answer["result"] = dispatch(msg["method"], msg.get("params") or {})
+            if msg["method"]=="initialize":
+                warm_on_initialize()
         except RpcError as e:
             answer["error"] = {"code": e.args[0], "message": e.args[1]}
         except Exception:

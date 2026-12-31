@@ -169,16 +169,16 @@ class CLIUnavailable(RuntimeError):
 @contextmanager
 def startup_timeout(proc, seconds):
     """Bound just the handshake. The model and the Stop hook have separate deadlines."""
-    if sys.platform != "darwin":
-        yield
-        return
     expired = threading.Event()
 
     def expire():
         expired.set()
         # A launcher may have exited with another process still holding stdout.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            if sys.platform == "darwin":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
         except ProcessLookupError:
             pass
 
@@ -260,12 +260,12 @@ def apply_command(script, turn, cwd):
         # PowerShell 5.1 mangles JSON quotes in native arguments. Pipe UTF-8 JSON instead.
         def quote(value):
             return "'" + str(value).replace("'", "''") + "'"
-        args = f"& {quote(sys.executable)} -I -B -X utf8 {quote(script)} apply {turn}"
+        args = f"& {quote(sys.executable)} -I -S -B -X utf8 {quote(script)} apply {turn}"
         if cwd:
             args += " --cwd " + quote(cwd)
         return "$OutputEncoding = [Text.UTF8Encoding]::new($false); '<JSON>' | " + args + " --payload -"
     import shlex
-    args = "/usr/bin/python3 -I " + shlex.quote(str(script)) + " apply " + turn
+    args = "/usr/bin/python3 -I -S " + shlex.quote(str(script)) + " apply " + turn
     if cwd:
         args += " --cwd " + shlex.quote(cwd)
     return args + " --payload '<JSON>'"

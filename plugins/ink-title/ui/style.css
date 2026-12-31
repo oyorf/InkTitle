@@ -114,6 +114,10 @@ button.icon,.vocab-del{width:30px;height:30px;border:0;background:none;padding:0
   html:lang(en) #masterLabel{display:none}
   html:lang(en) #masterShort{display:inline}
 }
+@media(max-width:340px){
+  .hdr-right:has(#hookState:not([hidden])) #masterShort{display:none}
+  #brandVersion{font-size:10px}
+}
 @media(max-width:315px){#masterLabel,#masterShort{display:none!important}}
 main:has(nav[hidden]){grid-template-rows:minmax(0,1fr)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
@@ -474,3 +478,17 @@ footer .wrap{padding:10px 0;gap:8px;flex-wrap:wrap;justify-content:flex-end}
   footer .wrap{padding:6px 0}
 }
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+
+.records summary{font-weight:600;cursor:pointer;padding:13px 16px;list-style-position:inside}
+.records[open] summary{border-bottom:1px solid var(--line)}
+.records .line{gap:8px;margin:8px 0;flex-wrap:wrap}
+.records #historyForm input{flex:1;min-width:6em;width:auto;border:1px solid var(--rule);background:var(--paper);border-radius:7px;padding:5px 8px}
+.record-list{max-height:310px;overflow:auto;overscroll-behavior:contain}
+.record-list label,.record-list div{display:flex;gap:9px;align-items:baseline;padding:8px 1px;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.record-list label{cursor:pointer}
+.record-list span{min-width:0;flex:1;white-space:pre-line}
+.record-list time{flex:none;font:11px var(--mono);color:var(--muted)}
+.record-list b{font:12px var(--mono);color:var(--deep)}
+.record-list input{flex:none}
+.records #historyResult{flex:1}
+.records #summaryStats{margin:0;flex:1}

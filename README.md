@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/oyorf/InkTitle/releases/latest"><img src="https://img.shields.io/github/v/release/oyorf/InkTitle?label=Release&color=7433dd" alt="Latest Release"></a>
+  <a href="plugins/ink-title/plugin.json"><img src="https://img.shields.io/badge/main-v2.2.2-7433dd" alt="源码 v2.2.2"></a>
+  <a href="https://github.com/oyorf/InkTitle/releases/latest"><img src="https://img.shields.io/github/v/release/oyorf/InkTitle?label=Release&color=534968" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-534968" alt="Platform">
   <img src="https://img.shields.io/badge/Codex-Desktop%20Plugin-292331" alt="Codex Desktop Plugin">
 </p>
@@ -26,19 +27,17 @@
 
 ---
 
-对话聊着聊着换了方向，Codex 侧栏里的会话标题却还停留在第一句话？
+**InkTitle** 是一款 Codex 桌面插件，会随当前任务更新侧栏里的会话标题。比如，发一张 DNS 报错截图，标题可以是 `🌐 网络｜DNS 查询失败`。接着问「怎么修」会沿用这个标题，换个问题查数据库锁超时，标题就会跟着换。
 
-**InkTitle** 是一款本地运行的 Codex 桌面插件，能根据当前任务自动更新侧栏会话标题，并提供可视化面板来定制标题格式与批量整理旧会话。
+- **自定义格式**　从五套预设开始，按需组合图标、模块、类型、项目简称、分支和日期，支持中英文。
+- **整理旧会话**　按目录筛选，对照原名修改建议，确认后批量应用。改名记录可以在本机搜索和撤销。
+- **保护手动改名**　检测到你手改的标题后，InkTitle 会暂停该会话的自动命名。
 
-- **随任务演进**：主线变化时自动更新标题，同题追问保持稳定。
-- **五套预设 + 格式积木**：内置 5 套常用策略，支持自由组合图标、模块、类型、分支和日期，兼容中英文。
-- **批量整理旧会话**：按目录筛选历史对话，先预览、微调建议标题，确认后再写入。
-- **多项目标识**：在「最近」视图中自动附加项目简称，区分不同仓库的同名任务。
-- **尊重手动修改**：你亲手改过的标题自动受保护，绝不被覆盖。
+**v2.2.2** 改进了[截图和文件命名](#截图和文件命名)。新对话里，给截图配上文字说明时，InkTitle 会等 Codex 写入默认标题或回答结束，再写入正式标题。如果系统标题随后又覆盖了它，InkTitle 会核对桌面日志和改名记录。确认来源后，插件会恢复刚生成的标题，无需再次调用模型。
 
 ## 标题格式
 
-默认使用 **按模块聚焦**。以「修复验证码失效」为例，五套内置预设效果如下：
+默认使用 **按模块聚焦**。同一个任务可以用五种格式显示。
 
 | 命名策略 | 标题示例 |
 | --- | --- |
@@ -61,44 +60,45 @@
 | :---: | :---: |
 | <img src="previews/organize.png" alt="批量整理建议标题核对界面（模拟数据）" width="380"> | <img src="previews/markers-dark.png" alt="项目标识设置与视图对比（模拟数据）" width="380"> |
 
-<sub>以上为模拟数据示意；更多界面预览见 <a href="docs/guide.md">使用指南</a>。</sub>
+<sub>以上界面使用模拟数据。更多界面预览见 <a href="docs/guide.md">使用指南</a>。</sub>
 
 </details>
 
 ## 快速安装
 
-**环境要求**：Codex 桌面端 + Python 3.9+。支持 macOS 与原生 Windows（Windows 已通过模拟测试，尚未实机验证，详见 [Windows 使用说明](WINDOWS.md)）。
+需要 Codex 桌面端、可用的 Codex CLI 和 Python 3.9 或更高版本。macOS 已实测，原生 Windows 已通过模拟测试，尚未在 Windows 实机验证。详见 [Windows 使用说明](WINDOWS.md)。
 
-### 方式一：发给 Codex 安装或升级（推荐）
+### 让 Codex 安装或升级
 
-直接把下面这句话发给 Codex 桌面端即可：
+把下面这段话发给 Codex 桌面端，即可安装本页对应的源码版本。
 
 ```text
-请从 https://github.com/oyorf/InkTitle 安装或升级最新版 InkTitle，按仓库中的 docs/install.md 完成环境检查与对应平台的安装步骤。
+请从 https://github.com/oyorf/InkTitle 的 main 分支安装或升级 InkTitle，先确认插件版本为 2.2.2，再按 docs/install.md 完成环境检查和安装。保留我的配置，钩子由我自行审核。
 ```
 
 > [!NOTE]
-> Codex 会按 [docs/install.md](docs/install.md) 先检查系统、脚本和钩子，升级时自动保留个人配置，遇到冲突会停下询问，且不会代你信任钩子。
+> 如果想安装 [GitHub 最新发布版](https://github.com/oyorf/InkTitle/releases/latest)，请指定对应的版本标签。发布版和 `main` 的版本可能不同。
 
-### 方式二：命令行手动安装
+### 手动安装
 
 <details>
 <summary>展开查看 macOS / Windows 手动安装命令</summary>
 
-**macOS**（克隆到固定目录并保留该目录作为本地插件市场）：
+**macOS**（克隆到固定目录并保留该目录作为本地插件市场）
 
 ```sh
-git clone https://github.com/oyorf/InkTitle.git
+git clone --branch main https://github.com/oyorf/InkTitle.git
 cd InkTitle
 zsh ./install.sh --check && zsh ./install.sh
 ```
 
-**原生 Windows（PowerShell）**：
+**原生 Windows（PowerShell）**
 
 ```powershell
-git clone https://github.com/oyorf/InkTitle.git
+git clone --branch main https://github.com/oyorf/InkTitle.git
 cd InkTitle
 py -3 -B -X utf8 install_windows.py --launcher "py -3" --check
+if ($LASTEXITCODE -ne 0) { throw "InkTitle check failed" }
 py -3 -B -X utf8 install_windows.py --launcher "py -3"
 ```
 
@@ -108,14 +108,25 @@ py -3 -B -X utf8 install_windows.py --launcher "py -3"
 
 ### 完成启用
 
-1. **重启并审核钩子**：安装或升级完成后，保留注册为本地插件市场的目录；完全退出并重新打开 Codex，在 **设置 → 钩子** 中审核并信任 InkTitle 的 `UserPromptSubmit` 和 `Stop`。
-2. **打开设置面板**：新建对话并发送 **「打开 InkTitle 设置」**，即可选择策略、切换模型或随时开关自动命名。
+1. 保留注册为本地插件市场的目录，完全退出并重新打开 Codex。
+2. 在 **设置 → 钩子** 逐项审核 InkTitle 的 `SessionStart`、`UserPromptSubmit` 和 `Stop`。确认内容后再信任。升级后可能需要重新审核。
+3. 新建对话并发送 **「打开 InkTitle 设置」**。按上面的源码提示安装后，面板顶部应显示 **v2.2.2**。
 
 ## 核心功能
 
+### 截图和文件命名
+
+默认的并行模式会在你发送消息时分析本轮材料。只发一张报错截图，或者直接拖入一份日志，只要信息足够，InkTitle 就会写入标题。图片附有明确指令时，标题会结合你的要求，比如 `🔑 登录页｜验证码按钮圆角与禁用态`。
+
+如果文件名或画面不足以说明主题，InkTitle 可以在回答结束时结合最终回复定名或修正初名。工具执行期间的进度消息不会触发命名请求。
+
+### 标题历史与撤销
+
+在 **通用 → 标题历史与撤销** 搜索新旧标题，勾选记录，点击 **撤销选中**。InkTitle 会复核当前标题和写入记录，跳过已被手改或仍在进行的会话。**运行记录** 可以查看最近的命名请求、沿用原名的次数和异常。
+
 ### 批量整理旧会话
 
-即使关掉右上角的 **自动命名**，也可以随时做一次性的历史整理：
+关掉右上角的 **自动命名** 后，仍然可以整理旧会话。
 
 1. 在面板中切换到 **整理**，选择项目目录并勾选需要整理的会话。
 2. 点击 **生成建议标题**，对照原名直接编辑建议，或取消勾选不想改动的条目。
@@ -123,7 +134,7 @@ py -3 -B -X utf8 install_windows.py --launcher "py -3"
 
 ### 多项目标识
 
-习惯在侧栏 **最近** 视图跨仓库切换时，可在 **标识** 页为常用文件夹设置简称（如 `商城｜修复登录`、`博客｜修复登录`）；习惯按项目分组浏览时保持关闭即可，避免重复显示文件夹名。[查看两种视图对比](tests/marker-views/README.md)
+习惯在侧栏 **最近** 视图跨仓库切换时，可在 **标识** 页为常用文件夹设置简称（如 `商城｜修复登录`、`博客｜修复登录`）。习惯按项目分组浏览时保持关闭即可，避免重复显示文件夹名。[查看两种视图对比](tests/marker-views/README.md)
 
 ### 手动修改保护
 
@@ -131,19 +142,27 @@ py -3 -B -X utf8 install_windows.py --launcher "py -3"
 
 ## 隐私与用量
 
-InkTitle 完全在本机运行，仅通过你本地的 Codex 接口生成和更新标题，不向第三方服务上传对话。可在 **通用 → 命名模式** 中切换工作方式：
+InkTitle 的后台服务在本机运行。需要模型时，Codex 会把命名材料发给你配置的模型服务。你可以在 **通用 → 命名模式** 中选择工作方式。
 
 | 命名模式 | 工作方式 | 用量说明 |
 | --- | --- | --- |
-| **并行模式**（默认） | 发消息时在后台独立请求模型生成标题，与主回答并行 | 单独计入模型用量；可单独选轻量模型与推理强度，不影响当前对话 |
-| **跟随模式** | 在当前消息中附加命名指令，由正在对话的模型顺带处理 | 不发起额外独立起名请求 |
+| **并行模式**（默认） | 明确的同题确认和简短改述可在本机沿用原名。其他请求在后台与主回答并行处理 | 单独计算命名用量，可以独立选择模型和推理强度。附件收尾精修可能额外调用模型 |
+| **跟随模式** | 在当前消息中附加命名指令，由正在对话的模型处理 | 不发起独立命名请求 |
 
-> [!TIP]
-> - **批量整理**在点击「生成建议标题」时就会发送所选会话摘要给模型并产生用量，即使最终没有点「应用」。
-> - 导出的配置 JSON 可能包含本地路径与个人规则，分享前请检查脱敏。
-> - 源码完全透明，可直接审查：[钩子定义](plugins/ink-title/hooks/hooks.json) · [标题处理代码](plugins/ink-title/titles.py)。
+- **附件**　并行模式最多向支持视觉的命名模型发送两张本地图片，每张不超过 20 MiB，使用低细节模式。还可能发送配文、文本摘录、文件名或最终回复摘要。自定义模型只接收文本。低细节图片和过滤后的文本仍可能包含敏感信息。
+- **批量整理**　点击「生成建议标题」就会把所选会话的标题、片段和项目信息发给模型，即使不应用也会产生用量。
+- **本地数据**　个人规则、改名前后的标题和运行记录保存在 `$CODEX_HOME/ink-title/`，默认目录为 `~/.codex/ink-title/`。分享导出的配置前，请检查个人规则和本地路径。
+
+[钩子定义](plugins/ink-title/hooks/hooks.json) · [命名逻辑](plugins/ink-title/engine_core.py) · [附件处理](plugins/ink-title/attachments.py)
 
 ## 常见问题
+
+<details>
+<summary>为什么回答结束时有时会多等一会儿？</summary>
+
+并行模式默认开启 **通用 → 回答结束时等待标题**。如果标题还没写好，InkTitle 最多再等 5 秒，便于 Codex 刷新侧栏。关闭后回答立即结束，标题可能稍后显示。超时后，附件精修和已提取文本的命名仍可在后台完成。
+
+</details>
 
 <details>
 <summary>侧栏还显示旧标题怎么办？</summary>
@@ -162,8 +181,8 @@ InkTitle 完全在本机运行，仅通过你本地的 Codex 接口生成和更�
 <details>
 <summary>短消息、追问、带附件的消息会怎么命名？</summary>
 
-- 默认「更新时机」为 **主题变化**：同一任务的追问沿用原名，切换新问题时才会换题；只想起一次名可改为 **仅首次**。
-- 短消息同样会按所选格式规范命名；带附件时只提取你写的正文说明，避免把文件路径变成标题。
+- 「更新时机」默认为 **主题变化**，同一任务的追问沿用原名，切换新问题时才会换题。只想起一次名可改为 **仅首次**。
+- 短消息同样会按所选格式命名。附件会结合配文和可用的图片或文本信息命名。
 
 详细行为说明见 [使用指南 · 标题何时更新](docs/guide.md#标题何时更新)。
 
@@ -172,7 +191,7 @@ InkTitle 完全在本机运行，仅通过你本地的 Codex 接口生成和更�
 <details>
 <summary>如何卸载 InkTitle？</summary>
 
-在终端依次运行：
+在终端依次运行以下两条命令。
 
 ```sh
 codex plugin remove ink-title@ink-title
@@ -188,3 +207,4 @@ codex plugin marketplace remove ink-title
 - [使用指南](docs/guide.md) — 策略模板语法、模型与推理设置、补刷机制、本地配置与开发测试
 - [安装检查说明](docs/install.md) — macOS 与 Windows 的完整安装核对流程
 - [Windows 使用说明](WINDOWS.md) — 原生 Windows 运行环境与实机验证清单
+- [性能与回归测试](tests/bench/README.md) — 宿主首读、附件命名与纯文本对照

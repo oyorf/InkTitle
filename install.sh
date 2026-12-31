@@ -13,7 +13,7 @@ for interpreter in /usr/bin/python3 python3; do
   fi
 done
 
-cli=$(/usr/bin/python3 -I -B plugins/ink-title/titles.py install-cli)
+cli=$(/usr/bin/python3 -I -S -B plugins/ink-title/titles.py install-cli)
 if [[ "${1:-}" == --check ]]; then
   print -r -- "$cli"
   exit 0
@@ -22,5 +22,5 @@ fi
 "$cli" plugin add ink-title@ink-title
 
 print 'InkTitle installed. Keep this folder in place. Restart Codex and start a new chat.'
-print 'For automatic naming, review UserPromptSubmit and Stop under Settings > Hooks.'
+print 'For automatic naming, review SessionStart, UserPromptSubmit and Stop under Settings > Hooks.'
 print 'Say "Open InkTitle settings" (or 「打开 InkTitle 设置」) to check the panel.'

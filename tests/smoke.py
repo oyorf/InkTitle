@@ -61,12 +61,12 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         hooks = server.call("hooks/list", cwds=[str(repo)])["data"][0]["hooks"]
         ours = [h for h in hooks if h.get("pluginId") == plugin["pluginId"]]
         by_action = {h["command"].split()[-1]: h for h in ours}
-        assert len(ours) == 2 and set(by_action) == {"hook", "stop"}, ours
+        assert len(ours) == 3 and set(by_action) == {"hook", "stop", "warm"}, ours
         for action, h in by_action.items():
             assert h["trustStatus"] == "untrusted"
-            assert h["eventName"] == ("stop" if action == "stop" else "userPromptSubmit")
-            assert not h["async"]
-            assert h["timeoutSec"] == {"hook":5, "stop":7}[action]
+            assert h["eventName"] == {"hook":"userPromptSubmit","warm":"sessionStart","stop":"stop"}[action]
+            assert h["async"] == (action=="warm")
+            assert h["timeoutSec"] == {"hook":5, "stop":7, "warm":5}[action]
 
         skills = server.call("skills/list", cwds=[str(repo)], forceReload=True)["data"][0]
         assert any(s["name"].endswith(":organize-titles") and s["enabled"] for s in skills["skills"])
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         setting("ink_panel_toggle", enabled=False, revision=m.revision())
         assert not m.rules()["enabled"]
         assert not setting("settings.read")["values"]["enabled"]
-        assert run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "stop") == {}
+        assert run(sys.executable, "-I", "-S", "-B", "-X", "utf8", str(installed / "titles.py"), "stop") == {}
         setting("settings.update", set={"enabled": True})
         assert setting("ink_panel_load")["rules"]["enabled"]
         assert setting("settings.read")["values"]["wait_for_title"]
@@ -124,12 +124,12 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         restored = setting("ink_panel_load")["rules"]
         assert all(restored[k] == v for k, v in stored.items())
         print("PASS  saved custom strategy survives a native settings round trip")
-        print("PASS  installed InkTitle MCP settings, embedded page, and two hooks via Codex app-server")
+        print("PASS  installed InkTitle MCP settings, embedded page, and three hooks via Codex app-server")
 
     # A full-path marker works on an installed copy without repeating model guesses.
     m.save(m.CONFIG, {"marker_mode": "both", "projects": {str(repo): "工具"},
                       "project_icons": {str(repo): "🟦"}, "template": "{topic}"})
-    result = run(sys.executable, "-I", "-B", "-X", "utf8", str(installed / "titles.py"), "format",
+    result = run(sys.executable, "-I", "-S", "-B", "-X", "utf8", str(installed / "titles.py"), "format",
                  "--cwd", str(repo / "tests"), "--payload", '{"project":"猜测","topic":"验证标识"}')
     assert result["title"] == "工具｜验证标识", result
     print("PASS  installed marker matches a nested path and overrides model guesses")
@@ -146,15 +146,15 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
     if sys.platform == "win32":
         def native_command(action):
             command = by_action[action]["command"]
-            assert command.startswith(("python -I ", "py -3 -I ")) and command.endswith(" " + action), command
+            assert command.startswith(("python -I -S ", "py -3 -I -S ")) and command.endswith(" " + action), command
             assert str(installed / "titles.py").lower() in command.replace("/", chr(92)).lower()
-            return [*command.split(" -I ",1)[0].split(), "-I", "-B", "-X", "utf8", str(installed/"titles.py"), action]
+            return [*command.split(" -I ",1)[0].split(), "-I", "-S", "-B", "-X", "utf8", str(installed/"titles.py"), action]
         command, stop_cmd = map(native_command, ("hook", "stop"))
     else:
         command, stop_cmd = (shlex.split(by_action[a]["command"]) for a in ("hook", "stop"))
-        assert command == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "hook"], command
-        assert stop_cmd == ["/usr/bin/python3", "-I", str(installed / "titles.py"), "stop"], stop_cmd
-    print("PASS  Codex discovers both hooks and both skills cleanly")
+        assert command == ["/usr/bin/python3", "-I", "-S", str(installed / "titles.py"), "hook"], command
+        assert stop_cmd == ["/usr/bin/python3", "-I", "-S", str(installed / "titles.py"), "stop"], stop_cmd
+    print("PASS  Codex discovers all three hooks and both skills cleanly")
 
     event = dict(hook_event_name="UserPromptSubmit", session_id=tid, turn_id=turn, cwd=str(repo))
 
@@ -307,6 +307,18 @@ with tempfile.TemporaryDirectory(prefix="ink-title-smoke-") as folder:
         if bundled:
             assert not (root / "stale-was-run").exists()
             print("PASS  installer, MCP, hooks and batch organizer skipped the broken terminal CLI")
+        # Follow mode now also owns a persistent service. End that phase
+        # before switching this disposable installation to the slow CLI fixture.
+        sys.path.insert(0, str(installed))
+        import ipc
+        sys.path.pop(0)
+        assert ipc.DATA == str(home / "ink-title")
+        response = ipc.exchange("shutdown", {})
+        assert response == {"stopped":True}, response
+        deadline = time.monotonic()+3
+        while ipc.endpoint() and time.monotonic()<deadline:
+            time.sleep(.01)
+        assert not ipc.endpoint()
         # Use the installed commands and real app-server in the isolated HOME.
         # Route only model calls to a slow, observable local process.
         shim = root / ".local/bin/codex"
@@ -322,37 +334,44 @@ def forward():
         print(line, flush=True, end="")
 def send(**obj):
     print(json.dumps(obj),flush=True)
-def record(name):
+timers = {}
+models = {}
+def record(name,tid):
     with (Path.home() / name).open("a") as f:
-        print(os.getpid(), file=f)
-def complete():
-    send(method="item/completed", params=dict(threadId="private", turnId="naming",
+        print(tid, file=f)
+def complete(tid):
+    send(method="item/completed", params=dict(threadId=tid, turnId="turn-"+tid,
         item=dict(type="agentMessage",text=json.dumps(dict(topic="最新任务",scope="测试",should_update=True)))))
-    send(method="turn/completed",params=dict(threadId="private",turn=dict(id="naming",status="completed")))
+    send(method="turn/completed",params=dict(threadId=tid,turn=dict(id="turn-"+tid,status="completed")))
 threading.Thread(target=forward,daemon=True).start()
 for line in sys.stdin:
     req = json.loads(line)
     method, params = req["method"], req.get("params", {})
     if method == "thread/start":
         assert params["ephemeral"] and params["isolatedDynamicTools"] and not params["environments"]
-        model = params["model"]
-        send(id=req["id"],result=dict(thread=dict(id="private")))
+        tid = "private-" + str(req["id"])
+        models[tid] = params["model"]
+        send(id=req["id"],result=dict(thread=dict(id=tid)))
     elif method == "turn/start":
         assert params["outputSchema"]["additionalProperties"] is False
-        assert params["threadId"] == "private" and params["summary"] == "none"
+        tid = params["threadId"]
+        assert tid in models and params["summary"] == "none"
+        model = models[tid]
         turn = json.loads(params["input"][0]["text"])["turn"]
         assert turn["latestUserMessage"] == "测试消息" and "photo.png" not in turn["request"]
         if model == "gpt-6.1-terra":
             assert params["effort"] == "none"
-        record("calls")
-        send(id=req["id"],result=dict(turn=dict(id="naming")))
-        timer = threading.Timer(float(os.environ["INK_TEST_DELAY"]), complete)
+        delay = float((Path.home() / "fixture-delay").read_text())
+        record("calls",tid)
+        send(id=req["id"],result=dict(turn=dict(id="turn-"+tid)))
+        timer = timers[tid] = threading.Timer(delay, complete, args=(tid,))
         timer.daemon = True
         timer.start()
     elif method == "turn/interrupt":
-        assert params == dict(threadId="private", turnId="naming")
-        timer.cancel()
-        record("cancelled")
+        tid = params["threadId"]
+        assert params["turnId"] == "turn-"+tid
+        timers[tid].cancel()
+        record("cancelled",tid)
         send(id=req["id"],result={})
     else:
         print(line,file=real.stdin,end="",flush=True)
@@ -371,7 +390,7 @@ real.wait()
                source="vscode", thread_source="user", cli_version="0.179.0", model_provider="openai")
 
         def next_turn(delay, attachment=False):
-            os.environ["INK_TEST_DELAY"] = str(delay)
+            (root / "fixture-delay").write_text(str(delay))
             if event["session_id"] == tid:
                 record("event_msg", type="task_complete", turn_id=event["turn_id"], last_agent_message="ok")
             prompt = "测试消息"
@@ -412,6 +431,7 @@ real.wait()
             assert elapsed < 1.5, elapsed
             wait_for(lambda: len(pids(calls)) == expected + 1)
         assert pids(cancelled) == pids(calls)[:2]
+        assert len(set(pids(calls))) == 3
         assert not list(m.name_events(tid))
         print(f"PASS  worker launched in {launch:.3f}s, two model interrupts observed, last within {elapsed:.3f}s")
         time.sleep(.6)
