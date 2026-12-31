@@ -70,33 +70,34 @@
 
 ### 让 Codex 安装或升级
 
-把下面这段话发给 Codex 桌面端，即可安装本页对应的源码版本。
+把下面这段话发给 Codex 桌面端。首次安装和升级都使用 [GitHub 最新正式版](https://github.com/oyorf/InkTitle/releases/latest)。
 
 ```text
-请从 https://github.com/oyorf/InkTitle 的 main 分支安装或升级 InkTitle，先确认插件版本为 2.2.2，再按 docs/install.md 完成环境检查和安装。保留我的配置，钩子由我自行审核。
+请从 https://github.com/oyorf/InkTitle 安装或升级 InkTitle。
+先查找 GitHub Releases 中标记为 Latest 的正式版，使用该版本标签对应的源码。
+按该版本的 docs/install.md 检查环境并安装，保留我的个人配置，钩子由我自行审核。
+完成后核对已安装版本与发布标签是否一致。
 ```
 
 > [!NOTE]
-> 如果想安装 [GitHub 最新发布版](https://github.com/oyorf/InkTitle/releases/latest)，请指定对应的版本标签。发布版和 `main` 的版本可能不同。
+> 如需指定版本，请在提示词里写明标签。想体验尚未发布的改动，可以明确指定 `main` 分支。
 
 ### 手动安装
 
 <details>
 <summary>展开查看 macOS / Windows 手动安装命令</summary>
 
-**macOS**（克隆到固定目录并保留该目录作为本地插件市场）
+从[最新正式版](https://github.com/oyorf/InkTitle/releases/latest)下载 **Source code (zip)**，解压到固定目录，确认包含 `.agents/plugins/marketplace.json`。在解压后的仓库根目录打开终端，按平台执行以下命令。
+
+**macOS**
 
 ```sh
-git clone --branch main https://github.com/oyorf/InkTitle.git
-cd InkTitle
 zsh ./install.sh --check && zsh ./install.sh
 ```
 
 **原生 Windows（PowerShell）**
 
 ```powershell
-git clone --branch main https://github.com/oyorf/InkTitle.git
-cd InkTitle
 py -3 -B -X utf8 install_windows.py --launcher "py -3" --check
 if ($LASTEXITCODE -ne 0) { throw "InkTitle check failed" }
 py -3 -B -X utf8 install_windows.py --launcher "py -3"
@@ -110,7 +111,7 @@ py -3 -B -X utf8 install_windows.py --launcher "py -3"
 
 1. 保留注册为本地插件市场的目录，完全退出并重新打开 Codex。
 2. 在 **设置 → 钩子** 逐项审核 InkTitle 的 `SessionStart`、`UserPromptSubmit` 和 `Stop`。确认内容后再信任。升级后可能需要重新审核。
-3. 新建对话并发送 **「打开 InkTitle 设置」**。按上面的源码提示安装后，面板顶部应显示 **v2.2.2**。
+3. 新建对话并发送 **「打开 InkTitle 设置」**。确认面板顶部显示的版本号与所安装的发布标签一致。
 
 ## 核心功能
 

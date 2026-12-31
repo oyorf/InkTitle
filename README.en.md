@@ -68,33 +68,34 @@ You need the Codex desktop app, a working Codex CLI, and Python 3.9 or later. In
 
 ### Install or upgrade with Codex
 
-Send this prompt in the Codex desktop app to install the source version described here.
+Send this prompt in the Codex desktop app. New installs and upgrades both use the [latest stable GitHub release](https://github.com/oyorf/InkTitle/releases/latest).
 
 ```text
-Install or upgrade InkTitle from the main branch of https://github.com/oyorf/InkTitle. Verify that the plugin version is 2.2.2, then follow docs/install.md for environment checks and installation. Keep my settings and leave hook approval to me.
+Install or upgrade InkTitle from https://github.com/oyorf/InkTitle.
+Find the stable GitHub release marked Latest and use the source at its exact tag.
+Follow docs/install.md from that tag to check the environment and install the plugin.
+Preserve my settings and leave hook approval to me. Verify that the installed version matches the release tag.
 ```
 
 > [!NOTE]
-> To install the [latest GitHub release](https://github.com/oyorf/InkTitle/releases/latest), specify its tag. The release version can differ from `main`.
+> To install a specific version, include its tag in the prompt. To try unreleased changes, explicitly request the `main` branch.
 
 ### Manual installation
 
 <details>
 <summary>Show macOS / Windows commands</summary>
 
-**macOS** (clone into a persistent folder and keep it registered as your local marketplace)
+Download **Source code (zip)** from the [latest release](https://github.com/oyorf/InkTitle/releases/latest). Extract it to a permanent folder and check that it contains `.agents/plugins/marketplace.json`. Open a terminal in the extracted repository root and run the commands for your platform.
+
+**macOS**
 
 ```sh
-git clone --branch main https://github.com/oyorf/InkTitle.git
-cd InkTitle
 zsh ./install.sh --check && zsh ./install.sh
 ```
 
 **Native Windows (PowerShell)**
 
 ```powershell
-git clone --branch main https://github.com/oyorf/InkTitle.git
-cd InkTitle
 py -3 -B -X utf8 install_windows.py --launcher "py -3" --check
 if ($LASTEXITCODE -ne 0) { throw "InkTitle check failed" }
 py -3 -B -X utf8 install_windows.py --launcher "py -3"
@@ -108,7 +109,7 @@ You can also double-click `Install InkTitle.command` (macOS) or `Install InkTitl
 
 1. Keep the registered marketplace folder in place. Quit and reopen Codex.
 2. Under **Settings → Hooks**, review InkTitle’s `SessionStart`, `UserPromptSubmit`, and `Stop` hooks before trusting them. An upgrade may require another review.
-3. Start a new chat and send **“Open InkTitle settings”**. If you used the source install prompt above, check for **v2.2.2** at the top of the panel.
+3. Start a new chat and send **“Open InkTitle settings”**. Check that the version at the top of the panel matches the release tag you installed.
 
 ## Key features
 
